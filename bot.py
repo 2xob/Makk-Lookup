@@ -32,6 +32,7 @@ PURPLE = discord.Color.from_rgb(160, 80, 255)
 WHITE  = discord.Color.from_rgb(180, 180, 180)
 RED    = discord.Color.from_rgb(200, 40, 40)
 GREEN  = discord.Color.from_rgb(30, 200, 100)
+BLUE   = discord.Color.from_rgb(80, 160, 255)
 
 BANNER = (
     "https://media.discordapp.net/attachments/1400771186580783185"
@@ -176,6 +177,175 @@ async def api_reverse(kind: str, value: str) -> dict:
             return await resp.json()
 
 
+# ─── Parser langage naturel (sans API) ───────────────────────────────────────
+
+MOIS_FR = {
+    "janvier":1,"février":2,"fevrier":2,"mars":3,"avril":4,"mai":5,"juin":6,
+    "juillet":7,"août":8,"aout":8,"septembre":9,"octobre":10,"novembre":11,
+    "décembre":12,"decembre":12,
+}
+
+def parse_natural_language(text: str) -> tuple[dict, str]:
+    """
+    Parse une phrase en langage naturel sans API.
+    Exemples :
+      "Trouve moi John Doe né le 2 mars 1990 à Paris"
+      "Sophie Martin habitant Lyon, email sophie@mail.com"
+      "jean.dupont@gmail.com plaque AB-123-CD"
+    """
+    payload: dict = {"flexible": True}
+    labels: list[str] = []
+    t = text.strip()
+
+    # ── Date complète : "2 mars 1990", "14 juillet 1985" ──
+    m = re.search(
+        r"\b(\d{1,2})\s+(" + "|".join(MOIS_FR.keys()) + r")\s+(\d{4})\b",
+        t, re.IGNORECASE
+    )
+    if m:
+        j, mois_str, an = m.group(1), m.group(2).lower(), m.group(3)
+        payload["date_naissance"] = f"{int(j):02d}/{MOIS_FR[mois_str]:02d}/{an}"
+        labels.append(f"né le {j} {mois_str} {an}")
+        t = t[:m.start()] + " " + t[m.end():]
+
+    # ── Date JJ/MM/AAAA ──
+    if "date_naissance" not in payload:
+        m = re.search(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", t)
+        if m:
+            payload["date_naissance"] = f"{int(m.group(1)):02d}/{int(m.group(2)):02d}/{m.group(3)}"
+            labels.append(f"né le {m.group(0)}")
+            t = t[:m.start()] + " " + t[m.end():]
+
+    # ── Année seule : "né en 1990" ──
+    if "date_naissance" not in payload:
+        m = re.search(r"\bn[ée]+e?\s+en\s+(\d{4})\b", t, re.IGNORECASE)
+        if m:
+            payload["annee_naissance"] = m.group(1)
+            labels.append(f"né en {m.group(1)}")
+            t = t[:m.start()] + " " + t[m.end():]
+
+    # ── Email ──
+    m = re.search(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}", t)
+    if m:
+        payload["email"] = m.group(0)
+        labels.append(m.group(0))
+        t = t[:m.start()] + " " + t[m.end():]
+
+    # ── Téléphone ──
+    m = re.search(r"(\+33|0033|0)\d[\s.\-]?\d{2}[\s.\-]?\d{2}[\s.\-]?\d{2}[\s.\-]?\d{2}", t)
+    if m:
+        num = re.sub(r"[\s.\-]", "", m.group(0))
+        payload["telephone"] = num
+        labels.append(num)
+        t = t[:m.start()] + " " + t[m.end():]
+
+    # ── IP ──
+    m = re.search(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", t)
+    if m:
+        payload["adresse_ip"] = m.group(0)
+        labels.append(m.group(0))
+        t = t[:m.start()] + " " + t[m.end():]
+
+    # ── IBAN ──
+    m = re.search(r"\bFR[A-Z0-9]{23,}\b", t, re.IGNORECASE)
+    if m:
+        payload["iban"] = m.group(0).upper()
+        labels.append(m.group(0).upper())
+        t = t[:m.start()] + " " + t[m.end():]
+
+    # ── SIRET (14 chiffres) ──
+    m = re.search(r"\b\d{14}\b", t)
+    if m:
+        payload["siret"] = m.group(0)
+        labels.append(f"SIRET:{m.group(0)}")
+        t = t[:m.start()] + " " + t[m.end():]
+
+    # ── SIREN (9 chiffres) ──
+    if "siret" not in payload:
+        m = re.search(r"\b\d{9}\b", t)
+        if m:
+            payload["siren"] = m.group(0)
+            labels.append(f"SIREN:{m.group(0)}")
+            t = t[:m.start()] + " " + t[m.end():]
+
+    # ── Plaque immat ──
+    m = re.search(r"\b[A-Z]{2}-?\d{3}-?[A-Z]{2}\b", t, re.IGNORECASE)
+    if m:
+        payload["immatriculation"] = m.group(0).upper().replace("-", "")
+        labels.append(m.group(0).upper())
+        t = t[:m.start()] + " " + t[m.end():]
+
+    # ── Discord ID ──
+    m = re.search(r"\b\d{17,20}\b", t)
+    if m and is_discord_id(m.group(0)):
+        payload["discord_id"] = m.group(0)
+        labels.append(f"Discord:{m.group(0)}")
+        t = t[:m.start()] + " " + t[m.end():]
+
+    # ── Ville de naissance : "né(e) à X" AVANT le nettoyage ──
+    m = re.search(
+        r"\bn[ée]+e?\s+[àa]\s+([A-ZÀ-Ÿa-zà-ÿ\-]{2,}(?:\s+[A-ZÀ-Ÿa-zà-ÿ\-]{2,})?)",
+        t, re.IGNORECASE
+    )
+    if m:
+        ville_n = m.group(1).strip().rstrip(".,")
+        mots_exclus = {"le","la","les","un","une","des","du","de","qui","que","et","ou"}
+        if ville_n.lower() not in mots_exclus:
+            payload["ville_naissance"] = ville_n.capitalize()
+            labels.append(f"né à {ville_n.capitalize()}")
+        t = t[:m.start()] + " " + t[m.end():]
+
+    # ── Ville de résidence : "à X", "habitant à X", "vivant à X" ──
+    if "ville" not in payload:
+        m = re.search(
+            r"(?:habitant\s+[àa]|vivant\s+[àa]|résidant\s+[àa]|demeurant\s+[àa]|domicilié\s+[àa])\s+"
+            r"([A-ZÀ-Ÿa-zà-ÿ\-]{2,}(?:\s+[A-ZÀ-Ÿa-zà-ÿ\-]{2,})?)",
+            t, re.IGNORECASE
+        )
+        if not m:
+            # "à Paris" seul, mais pas "né à"
+            m = re.search(
+                r"(?<!\bn[ée]+e?\s)[àa]\s+([A-ZÀ-Ÿa-zà-ÿ\-]{3,}(?:\s+[A-ZÀ-Ÿa-zà-ÿ\-]{3,})?)",
+                t, re.IGNORECASE
+            )
+        if m:
+            ville_v = m.group(1).strip().rstrip(".,")
+            mots_exclus = {"le","la","les","un","une","des","du","de","qui","que","et","ou","partir"}
+            if ville_v.lower() not in mots_exclus and len(ville_v) > 2:
+                payload["ville"] = ville_v.capitalize()
+                labels.append(f"à {ville_v.capitalize()}")
+            t = t[:m.start()] + " " + t[m.end():]
+
+    # ── Nettoyage des mots parasites ──
+    noise = (
+        r"\b(trouve|trouver|cherche|chercher|recherche|rechercher|moi|svp|stp|"
+        r"info|infos|sur|pour|avec|qui|s'appelle|sappelle|prénommé|prenomme|"
+        r"nommé|nomme|personne|individu|homme|femme|monsieur|madame|le|la|les|"
+        r"un|une|une|des|du|de|et|ou|au|aux|je|veux|veut|voudrais|besoin|"
+        r"connaitre|connaitre|savoir|trouver|trouves)\b"
+    )
+    t = re.sub(noise, " ", t, flags=re.IGNORECASE)
+    t = re.sub(r"[^\w\sÀ-ÿ\-]", " ", t)
+    t = re.sub(r"\s{2,}", " ", t).strip()
+
+    # ── Prénom + Nom : tokens restants ──
+    tokens = [
+        tok for tok in re.split(r"[\s,;]+", t)
+        if re.match(r"^[A-ZÀ-Ÿa-zà-ÿ\-]{2,}$", tok)
+        and tok.lower() not in {"le","la","les","de","du","des","et","ou","au","aux"}
+    ]
+    if len(tokens) >= 2:
+        payload["prenom"]      = tokens[0].capitalize()
+        payload["nom_famille"] = tokens[1].upper()
+        labels.insert(0, f"{tokens[0].capitalize()} {tokens[1].upper()}")
+    elif len(tokens) == 1:
+        payload["nom_famille"] = tokens[0].upper()
+        labels.insert(0, tokens[0].upper())
+
+    label = "  ·  ".join(labels) or text[:60]
+    return payload, label
+
+
 # ─── Utilitaires texte ────────────────────────────────────────────────────────
 
 def build_fiche_lines(r: dict) -> list[str]:
@@ -191,7 +361,6 @@ def build_fiche_lines(r: dict) -> list[str]:
 
 
 def fiche_to_copy_text(r: dict) -> str:
-    """Construit le texte brut d'une fiche pour le bouton Copier."""
     lines = []
     for key, lbl in TXT_FIELDS:
         val = r.get(key)
@@ -205,12 +374,15 @@ def fiche_to_copy_text(r: dict) -> str:
 
 
 def membres_to_copy_text(membres: list) -> str:
-    """Construit le texte brut de tous les membres famille pour le bouton Copier."""
     parts = []
     for r in membres:
         prenom = r.get("prenom", "—")
         nom    = r.get("nom_famille", "—")
-        lines  = [f"# {prenom} {nom}"]
+        role   = r.get("_role", "")
+        header = f"# {prenom} {nom}"
+        if role:
+            header += f"  [{role}]"
+        lines  = [header]
         for key, lbl in TXT_FIELDS:
             val = r.get(key)
             if val:
@@ -267,7 +439,12 @@ def build_approfondir_txt(membres: list) -> str:
     for i, r in enumerate(membres, 1):
         prenom = r.get("prenom", "—")
         nom    = r.get("nom_famille", "—")
-        lines.append(f"  ┌─ {prenom} {nom}  ({i}/{total})  {'─' * 20}")
+        role   = r.get("_role", "")
+        header = f"  ┌─ {prenom} {nom}"
+        if role:
+            header += f"  [{role}]"
+        header += f"  ({i}/{total})  {'─' * 10}"
+        lines.append(header)
         for key, lbl in TXT_FIELDS:
             val = r.get(key)
             if val:
@@ -307,6 +484,11 @@ def build_panel_embed() -> discord.Embed:
         inline=False,
     )
     embed.add_field(
+        name="🤖  Recherche AI",
+        value="Décris en langage naturel ce que tu cherches :\n\"Trouve moi John Doe né le 2 mars 1990 à Paris\"\n\"Sophie Martin habitant Lyon, email sophie@mail.fr\"",
+        inline=False,
+    )
+    embed.add_field(
         name="⚙️  Recherche avancée",
         value="Combinez plusieurs critères en même temps :\nprénom · nom · ville · année naissance · email · tél · adresse · IDs · pro · Discord",
         inline=False,
@@ -327,8 +509,9 @@ def build_panel_embed() -> discord.Embed:
     embed.add_field(
         name="🔎  Approfondir",
         value=(
-            "Sur chaque résultat, le bouton **Approfondir** trouve toute la famille :\n"
-            "même email · même tél/mobile · même adresse · même nom de famille\n"
+            "Sur chaque résultat, le bouton **Approfondir** trouve la famille :\n"
+            "même email · même tél/mobile · même adresse exacte + ville\n"
+            "Détection auto des **parents** (email/tél en commun + tranche d'âge).\n"
             "Export .txt + Copier disponibles sur chaque résultat et famille."
         ),
         inline=False,
@@ -338,15 +521,9 @@ def build_panel_embed() -> discord.Embed:
     return embed
 
 
-PER_PAGE = 1  # une fiche par page
-
+PER_PAGE = 1
 
 def build_fiche_embed(r: dict, idx: int, total: int, took) -> discord.Embed:
-    """
-    Format image de référence :
-    bloc code  # SOURCE / → Champ: valeur
-    footer : Résultat X/Y · Xms · Aujourd'hui à HH:MM
-    """
     sources   = r.get("_sources", [])
     src_label = "  ·  ".join(s.upper() for s in sources) if sources else "MAKK LOOKUP"
 
@@ -369,13 +546,22 @@ def build_fiche_embed(r: dict, idx: int, total: int, took) -> discord.Embed:
 
 
 def build_page_embed(results: list, meta: dict, page: int) -> discord.Embed:
-    """Retourne l'embed de la fiche à la page courante (1 fiche = 1 page)."""
     total = meta.get("total", len(results))
     took  = meta.get("took_ms", "?")
     return build_fiche_embed(results[page], page + 1, total, took)
 
 
-FAM_PER_PAGE = 10  # 10 membres par page (au lieu de 5)
+FAM_PER_PAGE = 10
+
+# ─── Couleur de rôle famille ─────────────────────────────────────────────────
+
+ROLE_EMOJI = {
+    "👨 Père":    "👨",
+    "👩 Mère":    "👩",
+    "👦 Enfant":  "👦",
+    "🧑 Fratrie": "🧑",
+    "👪 Famille": "👪",
+}
 
 def build_approfondir_embed(membres: list, page: int) -> discord.Embed:
     total   = len(membres)
@@ -391,9 +577,10 @@ def build_approfondir_embed(membres: list, page: int) -> discord.Embed:
     for i, r in enumerate(slice_, start + 1):
         prenom_f = r.get("prenom", "—")
         nom_f    = r.get("nom_famille", "—")
+        role     = r.get("_role", "👪 Famille")
         lines    = build_fiche_lines(r)
         embed.add_field(
-            name=f"👤  {prenom_f} {nom_f}  ({i}/{total})",
+            name=f"{role}  {prenom_f} {nom_f}  ({i}/{total})",
             value="\n".join(lines) if lines else "—",
             inline=False,
         )
@@ -401,61 +588,129 @@ def build_approfondir_embed(membres: list, page: int) -> discord.Embed:
     return embed
 
 
-# ─── Logique famille ──────────────────────────────────────────────────────────
+# ─── Logique famille (RÉVISÉE) ────────────────────────────────────────────────
+#
+# Règles strictes :
+#   INCLUS comme famille si :
+#     1. Même email (au moins un email en commun)
+#     2. Même téléphone OU mobile (croisé dans les deux sens)
+#     3. Même adresse EXACTE + même ville (peu importe tél/email)
+#
+#   EXCLU :
+#     - Même ville seule sans tél/email en commun → PAS famille
+#     - Même nom seul → PAS famille
+#     - Même adresse sans ville → PAS famille
+#
+# Détection des rôles :
+#   Parent (père/mère) : email OU tél en commun + naissance entre 1950–1985
+#     → Père si genre=M, Mère si genre=F, sinon "Parent"
+#     → tranche 1950–1985 = adulte sans être grand-parent (né avant 1950)
+#   Enfant : email OU tél en commun + naissance >= année_cible + 15
+#   Fratrie : email OU tél en commun + naissance proche (±15 ans) de la cible
 
-def is_likely_family(candidate: dict, fiche: dict) -> bool:
+def _extract_year(dob: str | None) -> int | None:
+    """Extrait l'année depuis JJ/MM/AAAA ou AAAA-MM-JJ ou AAAA."""
+    if not dob:
+        return None
+    m = re.search(r"\b(19\d{2}|20\d{2})\b", dob)
+    return int(m.group(1)) if m else None
+
+
+def _get_nums(r: dict) -> set[str]:
+    """Retourne l'ensemble des numéros (tél + mobile) d'une fiche."""
+    return {v for k in ("telephone", "mobile") if (v := r.get(k))}
+
+
+def _get_emails(r: dict) -> set[str]:
+    """Retourne l'ensemble des emails d'une fiche (en minuscules)."""
+    emails = set()
+    if r.get("email"):
+        emails.add(r["email"].lower())
+    return emails
+
+
+def _is_strict_family(candidate: dict, fiche: dict) -> bool:
     """
-    Règles famille :
-    - Même email                              → famille
-    - Même tél ou mobile (croisé)             → famille
-    - Même adresse exacte + même ville        → famille (peu importe le nom)
-    - Même nom de famille + même ville        → famille (lien de résidence)
-    - Même nom de famille + même email ou tél → famille (sans ville)
+    Retourne True si le candidat est de la famille STRICTE de la fiche.
+    Critères : email commun OU tél commun OU (adresse exacte + ville).
     """
-    nom_c   = (candidate.get("nom_famille") or "").lower()
-    nom_f   = (fiche.get("nom_famille") or "").lower()
-    ville_c = (candidate.get("ville") or "").lower()
-    ville_f = (fiche.get("ville") or "").lower()
-
-    same_email = bool(
-        fiche.get("email") and candidate.get("email") and
-        fiche["email"].lower() == candidate["email"].lower()
-    )
-    # Croisement tél/mobile dans les deux sens
-    fiche_nums = {v for k in ("telephone", "mobile") if (v := fiche.get(k))}
-    cand_nums  = {v for k in ("telephone", "mobile") if (v := candidate.get(k))}
-    same_phone = bool(fiche_nums & cand_nums)
-
-    same_adresse = bool(
-        fiche.get("adresse") and candidate.get("adresse") and
-        fiche["adresse"].lower() == candidate["adresse"].lower() and
-        ville_f and ville_c and ville_f == ville_c
-    )
-    same_nom     = bool(nom_f and nom_c and nom_f == nom_c)
-    same_ville   = bool(ville_f and ville_c and ville_f == ville_c)
-
-    if same_email or same_phone or same_adresse:
+    # Emails en commun
+    if _get_emails(candidate) & _get_emails(fiche):
         return True
-    # Même nom + même ville → famille de résidence
-    if same_nom and same_ville:
+    # Numéros en commun (croisement tél/mobile)
+    if _get_nums(candidate) & _get_nums(fiche):
         return True
-    # Même nom + email ou tél en commun (pas besoin de ville)
-    if same_nom and (same_email or same_phone):
+    # Même adresse exacte + même ville
+    adr_c = (candidate.get("adresse") or "").strip().lower()
+    adr_f = (fiche.get("adresse") or "").strip().lower()
+    vil_c = (candidate.get("ville") or "").strip().lower()
+    vil_f = (fiche.get("ville") or "").strip().lower()
+    if adr_c and adr_f and vil_c and vil_f and adr_c == adr_f and vil_c == vil_f:
         return True
     return False
 
 
+def _detect_role(candidate: dict, fiche: dict) -> str:
+    """
+    Détecte le rôle du candidat par rapport à la fiche principale.
+    Retourne une string avec emoji.
+    """
+    year_c = _extract_year(candidate.get("date_naissance"))
+    year_f = _extract_year(fiche.get("date_naissance"))
+    genre  = (candidate.get("genre") or candidate.get("civilite") or "").lower()
+
+    has_contact = bool(
+        (_get_emails(candidate) & _get_emails(fiche)) or
+        (_get_nums(candidate) & _get_nums(fiche))
+    )
+
+    if year_c and has_contact:
+        current_year = datetime.now().year
+        age_c = current_year - year_c
+
+        # Parent : né entre 1950 et 1985 (35-74 ans environ)
+        # évite les grands-parents (nés avant 1950 → > 74 ans)
+        if 1950 <= year_c <= 1985:
+            if year_f and year_c < year_f - 14:  # au moins 15 ans de plus que la cible
+                if "m" in genre or "mr" in genre or "monsieur" in genre or genre in ("m","mr","h","homme"):
+                    return "👨 Père"
+                elif "f" in genre or "mme" in genre or "madame" in genre or genre in ("f","mme","femme"):
+                    return "👩 Mère"
+                else:
+                    return "👪 Parent"
+
+        # Enfant : plus jeune que la cible d'au moins 15 ans ET né après 1985
+        if year_f and year_c > year_f + 14 and year_c > 1985:
+            return "👦 Enfant"
+
+        # Fratrie : tranche d'âge proche (±15 ans)
+        if year_f and abs(year_c - year_f) <= 15:
+            return "🧑 Fratrie"
+
+    # Même adresse uniquement → famille générique
+    return "👪 Famille"
+
+
 async def collect_famille(fiche: dict) -> list[dict]:
-    """Collecte tous les membres de la famille d'une fiche."""
-    nom_f    = fiche.get("nom_famille", "").lower()
+    """
+    Collecte les membres de la famille STRICTE d'une fiche.
+    Sources : même email, même tél/mobile, même adresse+ville.
+    Détecte et tag les rôles (père, mère, enfant, fratrie).
+    """
     prenom_f = fiche.get("prenom", "").lower()
+    nom_f    = fiche.get("nom_famille", "").lower()
     candidats: dict[str, dict] = {}
 
     def add(r: dict):
-        p = r.get("prenom", "").lower()
-        n = r.get("nom_famille", "").lower()
+        p   = r.get("prenom", "").lower()
+        n   = r.get("nom_famille", "").lower()
         key = f"{p}|{n}"
-        if key and key != f"{prenom_f}|{nom_f}" and key not in candidats:
+        # Exclure la personne elle-même
+        if key == f"{prenom_f}|{nom_f}":
+            return
+        if key and key not in candidats and _is_strict_family(r, fiche):
+            role       = _detect_role(r, fiche)
+            r["_role"] = role
             candidats[key] = r
 
     tasks = []
@@ -463,19 +718,15 @@ async def collect_famille(fiche: dict) -> list[dict]:
     # 1. Même email
     if fiche.get("email"):
         tasks.append(("reverse_email", fiche["email"]))
-    # 2. Même téléphone / mobile
-    for field in ("telephone", "mobile"):
-        if fiche.get(field):
-            tasks.append(("reverse_phone", fiche[field]))
-    # 3. Même adresse exacte + ville
+    # 2. Même téléphone
+    if fiche.get("telephone"):
+        tasks.append(("reverse_phone", fiche["telephone"]))
+    # 3. Même mobile
+    if fiche.get("mobile"):
+        tasks.append(("reverse_phone", fiche["mobile"]))
+    # 4. Même adresse exacte + ville
     if fiche.get("adresse") and fiche.get("ville"):
         tasks.append(("search_adresse", fiche))
-    # 4. Même nom + même ville
-    if fiche.get("nom_famille") and fiche.get("ville"):
-        tasks.append(("search_nom_ville", fiche))
-    # 5. Même nom sans ville (secours)
-    if fiche.get("nom_famille"):
-        tasks.append(("search_nom", fiche))
 
     async def run_task(t):
         try:
@@ -490,14 +741,6 @@ async def collect_famille(fiche: dict) -> list[dict]:
                 f = t[1]
                 d = await api_search({"adresse": f["adresse"], "ville": f["ville"], "flexible": False})
                 return d.get("data", {}).get("results", [])
-            elif kind == "search_nom_ville":
-                f = t[1]
-                d = await api_search({"nom_famille": f["nom_famille"], "ville": f["ville"], "flexible": False})
-                return d.get("data", {}).get("results", [])
-            elif kind == "search_nom":
-                f = t[1]
-                d = await api_search({"nom_famille": f["nom_famille"], "flexible": False})
-                return d.get("data", {}).get("results", [])
         except Exception:
             return []
 
@@ -506,23 +749,23 @@ async def collect_famille(fiche: dict) -> list[dict]:
         for r in results:
             add(r)
 
-    return [r for r in candidats.values() if is_likely_family(r, fiche)]
+    # Tri : parents en premier, puis fratrie, puis enfants, puis générique
+    order = {"👨 Père": 0, "👩 Mère": 1, "👪 Parent": 2, "🧑 Fratrie": 3, "👦 Enfant": 4, "👪 Famille": 5}
+    return sorted(candidats.values(), key=lambda r: order.get(r.get("_role", "👪 Famille"), 5))
 
 
 # ─── hide étendu ─────────────────────────────────────────────────────────────
 
 async def hide_with_associates(prenom: str, nom: str) -> int:
-    """Cache la personne + toutes celles associées (même email, tél, adresse)."""
     key = (prenom.strip().lower(), nom.strip().lower())
     hidden_names.add(key)
     count = 1
-
     try:
-        data = await api_search({"prenom": prenom, "nom_famille": nom, "flexible": False})
+        data    = await api_search({"prenom": prenom, "nom_famille": nom, "flexible": False})
         results = data.get("data", {}).get("results", [])
         if not results:
             return count
-        fiche = results[0]
+        fiche   = results[0]
         membres = await collect_famille(fiche)
         for m in membres:
             p = m.get("prenom", "").strip().lower()
@@ -571,9 +814,7 @@ class FamilleView(discord.ui.View):
 
     @discord.ui.button(label="Copier tout", style=discord.ButtonStyle.secondary, emoji="📋", custom_id="fv_copy")
     async def copy(self, interaction: discord.Interaction, button: discord.ui.Button):
-        txt = membres_to_copy_text(self.membres)
-        # Discord ne peut pas copier dans le presse-papier côté serveur,
-        # on envoie le texte brut dans un bloc de code éphémère
+        txt    = membres_to_copy_text(self.membres)
         chunks = [txt[i:i+1900] for i in range(0, len(txt), 1900)]
         await interaction.response.send_message(content=f"```\n{chunks[0]}\n```", ephemeral=True)
         for chunk in chunks[1:]:
@@ -588,7 +829,7 @@ class FicheSelectView(discord.ui.View):
         self.results = results
 
         options = []
-        for i, r in enumerate(results[:25]):  # max 25 options Discord
+        for i, r in enumerate(results[:25]):
             p    = r.get("prenom", "—")
             n    = r.get("nom_famille", "—")
             v    = r.get("ville", "")
@@ -616,7 +857,11 @@ async def run_approfondir(interaction: discord.Interaction, fiche: dict):
     label   = f"{fiche.get('prenom', '')} {fiche.get('nom_famille', '')}".strip()
 
     if not membres:
-        await interaction.followup.send(content="❌ Aucun membre de la famille trouvé.", ephemeral=True)
+        await interaction.followup.send(
+            content="❌ Aucun membre de la famille trouvé.\n"
+                    "-# Critères : email commun, téléphone commun, ou même adresse exacte.",
+            ephemeral=True
+        )
         return
 
     embed = build_approfondir_embed(membres, 0)
@@ -635,7 +880,7 @@ class ResultView(discord.ui.View):
         self.meta        = meta
         self.label       = label
         self.page        = 0
-        self.n_pages     = len(results)   # 1 fiche = 1 page
+        self.n_pages     = len(results)
         self._sync_buttons()
 
     def _sync_buttons(self):
@@ -647,22 +892,17 @@ class ResultView(discord.ui.View):
         self.page -= 1
         self._sync_buttons()
         await interaction.response.edit_message(
-            embed=build_page_embed(self.results, self.meta, self.page),
-            view=self,
-        )
+            embed=build_page_embed(self.results, self.meta, self.page), view=self)
 
     @discord.ui.button(emoji="➡️", style=discord.ButtonStyle.secondary, custom_id="rv_next")
     async def next_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.page += 1
         self._sync_buttons()
         await interaction.response.edit_message(
-            embed=build_page_embed(self.results, self.meta, self.page),
-            view=self,
-        )
+            embed=build_page_embed(self.results, self.meta, self.page), view=self)
 
     @discord.ui.button(label="Approfondir", style=discord.ButtonStyle.primary, emoji="🔎", custom_id="rv_approf")
     async def approfondir(self, interaction: discord.Interaction, button: discord.ui.Button):
-        # Approfondit la fiche actuellement affichée
         fiche = self.results[self.page]
         if len(self.results) == 1:
             await interaction.response.defer(ephemeral=True, thinking=True)
@@ -671,9 +911,7 @@ class ResultView(discord.ui.View):
             view = FicheSelectView(self.results)
             await interaction.response.send_message(
                 content="**Quelle fiche voulez-vous approfondir ?**",
-                view=view,
-                ephemeral=True,
-            )
+                view=view, ephemeral=True)
 
     @discord.ui.button(label="Exporter .txt", style=discord.ButtonStyle.secondary, emoji="📄", custom_id="rv_export")
     async def export(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -682,9 +920,8 @@ class ResultView(discord.ui.View):
 
     @discord.ui.button(label="Copier tout", style=discord.ButtonStyle.secondary, emoji="📋", custom_id="rv_copy")
     async def copy(self, interaction: discord.Interaction, button: discord.ui.Button):
-        # Copie TOUTES les fiches (pas seulement la page courante)
-        parts = [fiche_to_copy_text(r) for r in self.results]
-        txt   = "\n\n" + ("─" * 40) + "\n\n".join(parts)
+        parts  = [fiche_to_copy_text(r) for r in self.results]
+        txt    = "\n\n" + ("─" * 40) + "\n\n".join(parts)
         chunks = [txt[i:i+1900] for i in range(0, len(txt), 1900)]
         await interaction.response.send_message(content=f"```\n{chunks[0]}\n```", ephemeral=True)
         for chunk in chunks[1:]:
@@ -811,21 +1048,75 @@ class QuickSearchModal(discord.ui.Modal, title="MAKK — Recherche rapide"):
         await do_lookup(interaction, payload, label, slug)
 
 
+# ─── Modal Recherche AI 🤖 ────────────────────────────────────────────────────
+
+class AISearchModal(discord.ui.Modal, title="MAKK — Recherche AI 🤖"):
+    query = discord.ui.TextInput(
+        label="Décris ce que tu cherches (langage naturel)",
+        style=discord.TextStyle.paragraph,
+        placeholder=(
+            "Ex : \"Trouve moi John Doe né le 2 mars 1990 à Paris\"\n"
+            "Ex : \"Sophie Martin habitant Lyon, email sophie@mail.fr\"\n"
+            "Ex : \"Homme né en 1985 plaque AB-123-CD\""
+        ),
+        max_length=300,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if is_blocked(interaction.user.id):
+            await interaction.response.send_message(content="❌ Accès refusé.", ephemeral=True); return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        raw     = self.query.value.strip()
+        payload, label = parse_natural_language(raw)
+
+        # Vérif : au moins un champ utile extrait
+        useful_keys = {k for k in payload if k != "flexible"}
+        if not useful_keys:
+            await interaction.followup.send(
+                content=(
+                    "❌ Je n'ai pas pu extraire d'informations exploitables.\n"
+                    "Essaie d'être plus précis : prénom, nom, date de naissance, ville, email…\n"
+                    "-# Exemple : `John Doe né le 2 mars 1990 à Paris`"
+                ),
+                ephemeral=True
+            ); return
+
+        # Résumé de ce qui a été compris
+        summary_lines = []
+        field_labels = {
+            "prenom": "Prénom", "nom_famille": "Nom", "date_naissance": "Naissance",
+            "annee_naissance": "Année naiss.", "ville_naissance": "Ville naiss.",
+            "ville": "Ville", "email": "Email", "telephone": "Téléphone",
+            "adresse_ip": "IP", "iban": "IBAN", "siret": "SIRET",
+            "immatriculation": "Plaque", "discord_id": "Discord ID",
+            "siren": "SIREN", "adresse": "Adresse", "code_postal": "CP",
+            "societe": "Société",
+        }
+        for key, lbl in field_labels.items():
+            if key in payload:
+                summary_lines.append(f"• {lbl} : `{payload[key]}`")
+
+        logger.info(f"[AI Search] user={interaction.user.id} query={raw!r} → {payload}")
+
+        prenom_v = payload.get("prenom", "")
+        nom_v    = payload.get("nom_famille", "")
+        if is_hidden(prenom_v, nom_v):
+            await interaction.followup.send(content=build_no_result_text(label), ephemeral=True); return
+
+        slug = re.sub(r"[^a-z0-9]", "_", label.lower())[:40]
+        await do_lookup(interaction, payload, label, slug)
+
+
 # ─── Recherche avancée — helper payload ──────────────────────────────────────
 
 def _parse_advanced_payload(
     prenom: str, nom: str, ville: str, annee: str, email: str,
     telephone: str, adresse: str, cp: str, ids_raw: str, societe: str,
 ) -> tuple[dict, list[str]]:
-    """
-    Construit le payload API et la liste de labels à partir des champs
-    individuels des deux modals avancés. Aucun parsing d'ordre — chaque
-    valeur est directement mappée à son champ API.
-    """
     payload: dict = {"flexible": True}
     labels: list[str] = []
 
-    # Identité
     if prenom := prenom.strip():
         payload["prenom"] = prenom.capitalize()
         labels.append(prenom.capitalize())
@@ -838,7 +1129,6 @@ def _parse_advanced_payload(
         elif re.match(r"^\d{2}/\d{2}/\d{4}$", annee):
             payload["date_naissance"] = annee
 
-    # Contact
     if email := email.strip():
         if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
             payload["email"] = email
@@ -849,7 +1139,6 @@ def _parse_advanced_payload(
             payload["telephone"] = num
             labels.append(num)
 
-    # Adresse
     if ville := ville.strip():
         payload["ville"] = ville.capitalize()
         labels.append(ville.capitalize())
@@ -861,7 +1150,6 @@ def _parse_advanced_payload(
             payload["code_postal"] = cp
             labels.append(cp)
 
-    # IDs (NIR, IBAN, SIRET, SIREN, Plaque, Discord)
     if ids_raw := ids_raw.strip():
         for p in re.split(r"[\s,;]+", ids_raw):
             if not p:
@@ -882,7 +1170,6 @@ def _parse_advanced_payload(
                 payload["discord_id"] = p
                 labels.append(f"Discord:{p}")
 
-    # Pro
     if societe := societe.strip():
         payload["societe"] = societe
         labels.append(societe)
@@ -890,11 +1177,9 @@ def _parse_advanced_payload(
     return payload, labels
 
 
-# ─── Modal avancé — étape 2 (tél / adresse / CP / IDs / société) ─────────────
+# ─── Modal avancé — étape 2 ──────────────────────────────────────────────────
 
 class AdvancedModal2(discord.ui.Modal, title="MAKK — Avancé (2/2)"):
-    """Second modal : complète les critères optionnels."""
-
     f_telephone = discord.ui.TextInput(
         label="📞 Téléphone / Mobile",
         placeholder="0612345678  ou  +33612345678",
@@ -923,7 +1208,6 @@ class AdvancedModal2(discord.ui.Modal, title="MAKK — Avancé (2/2)"):
 
     def __init__(self, step1: dict):
         super().__init__()
-        # step1 contient les valeurs saisies dans le premier modal
         self._step1 = step1
 
     async def on_submit(self, interaction: discord.Interaction):
@@ -958,14 +1242,9 @@ class AdvancedModal2(discord.ui.Modal, title="MAKK — Avancé (2/2)"):
         await do_lookup(interaction, payload, label, slug)
 
 
-# ─── Vue intermédiaire entre étape 1 et étape 2 ──────────────────────────────
+# ─── Vue intermédiaire étape 1 → étape 2 ─────────────────────────────────────
 
 class AdvancedStep1View(discord.ui.View):
-    """
-    Affichée après le premier modal. Deux boutons :
-    • Rechercher maintenant (avec les 5 champs de l'étape 1)
-    • Continuer → (ouvre l'étape 2 pour ajouter tél/adresse/IDs/société)
-    """
     def __init__(self, step1: dict):
         super().__init__(timeout=120)
         self._step1 = step1
@@ -993,11 +1272,9 @@ class AdvancedStep1View(discord.ui.View):
         await interaction.response.send_modal(AdvancedModal2(self._step1))
 
 
-# ─── Modal avancé — étape 1 (prénom / nom / ville / année / email) ────────────
+# ─── Modal avancé — étape 1 ──────────────────────────────────────────────────
 
 class AdvancedModal1(discord.ui.Modal, title="MAKK — Avancé (1/2)"):
-    """Premier modal : les 5 critères les plus courants, un par champ."""
-
     f_prenom = discord.ui.TextInput(
         label="👤 Prénom",
         placeholder="Jean",
@@ -1036,7 +1313,6 @@ class AdvancedModal1(discord.ui.Modal, title="MAKK — Avancé (1/2)"):
             "email":  self.f_email.value,
         }
 
-        # Affiche un résumé + les deux boutons (Rechercher / Continuer)
         filled = [f"**{k.capitalize()}** : {v}" for k, v in step1.items() if v.strip()]
         desc   = "\n".join(filled) if filled else "*(aucun critère)*"
         embed  = discord.Embed(
@@ -1060,6 +1336,12 @@ class PanelView(discord.ui.View):
         if is_blocked(interaction.user.id):
             await interaction.response.send_message(content="❌ Accès refusé.", ephemeral=True); return
         await interaction.response.send_modal(QuickSearchModal())
+
+    @discord.ui.button(label="Recherche AI", style=discord.ButtonStyle.success, emoji="🤖", custom_id="panel_ai")
+    async def ai_search(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if is_blocked(interaction.user.id):
+            await interaction.response.send_message(content="❌ Accès refusé.", ephemeral=True); return
+        await interaction.response.send_modal(AISearchModal())
 
     @discord.ui.button(label="Recherche avancée", style=discord.ButtonStyle.secondary, emoji="⚙️", custom_id="panel_advanced")
     async def advanced(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -1094,6 +1376,30 @@ async def lookup_cmd(interaction: discord.Interaction, query: str):
         label = q
         slug  = re.sub(r"[^a-z0-9]", "_", q.lower())[:40]
         await do_lookup(interaction, payload, label, slug)
+
+
+@bot.tree.command(name="ai", description="Recherche en langage naturel (sans API)")
+@app_commands.describe(query="Ex: John Doe né le 2 mars 1990 à Paris")
+async def ai_cmd(interaction: discord.Interaction, query: str):
+    if is_blocked(interaction.user.id):
+        await interaction.response.send_message(content="❌ Accès refusé.", ephemeral=True); return
+    await interaction.response.defer(ephemeral=True, thinking=True)
+
+    payload, label = parse_natural_language(query.strip())
+    useful_keys = {k for k in payload if k != "flexible"}
+    if not useful_keys:
+        await interaction.followup.send(
+            content="❌ Aucune information exploitable trouvée dans ta phrase.\nEssaie : `John Doe né le 2 mars 1990 à Paris`",
+            ephemeral=True
+        ); return
+
+    prenom_v = payload.get("prenom", "")
+    nom_v    = payload.get("nom_famille", "")
+    if is_hidden(prenom_v, nom_v):
+        await interaction.followup.send(content=build_no_result_text(label), ephemeral=True); return
+
+    slug = re.sub(r"[^a-z0-9]", "_", label.lower())[:40]
+    await do_lookup(interaction, payload, label, slug)
 
 
 @bot.tree.command(name="hide", description="[ADMIN] Cache une personne + tous ses associés")
