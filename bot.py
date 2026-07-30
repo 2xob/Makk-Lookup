@@ -531,7 +531,7 @@ def build_no_result_text(label: str) -> str:
 
 # ─── Embeds ───────────────────────────────────────────────────────────────────
 
-def build_panel_embed() -> discord.Embed:
+def build_panel_embed(latency_ms: int = 0) -> discord.Embed:
     embed = discord.Embed(
         title=f"MAKK LOOKUP  {EMOJI_TITLE}",
         description=(
@@ -549,10 +549,10 @@ def build_panel_embed() -> discord.Embed:
     embed.add_field(
         name="Recherche AI",
         value=(
-            "Decris à l'IA ce que tu cherches :\n"
+            "Decris en langage naturel ce que tu cherches :\n"
             "• `John Doe ne le 2 mars 1990 a Paris`\n"
             "• `Trouve moi John Doe de Bagnolet c'est un 2009`\n"
-            "• `John Doe sa mere s'appelle Riziki`\n"
+            "• `John Doe sa mere s'appelle Hafida`\n"
             "• `John Doe son frere Kevin`\n"
             "Le bot parse ta phrase et trouve la personne automatiquement."
         ),
@@ -580,25 +580,19 @@ def build_panel_embed() -> discord.Embed:
         name="Approfondir",
         value=(
             "Sur chaque resultat, le bouton Approfondir trouve la famille :\n"
-            "Makk Lookup trouve automatiquement les membres de la famille.\n"
-            "Pere, Mere, Grand frere, Petite soeur, etc."
+            "meme email, telephone, ou meme adresse + meme nom de famille.\n"
+            "Detection auto des roles : Pere, Mere, Frere, Soeur, Fils, Fille, etc."
         ),
         inline=False,
     )
-    embed.add_field(name="\u200b", value=f"-# 14 000 000 000 documents  |  {FOOTER_CREDIT}", inline=False)
-    embed.add_field(name="\u200b", value=f"{EMOJI_MADE} made by 2xob x pakitorplt", inline=False)
-    embed.set_image(url=BANNER)
-    return embed
-
-
-def build_status_embed(latency_ms: int) -> discord.Embed:
-    embed = discord.Embed(title="Makk Lookup", color=GOLD)
     embed.add_field(
         name=f"{EMOJI_STATUS} Status du Makk",
         value=f"```\nBot      : En ligne\nLatence  : {latency_ms} ms\n```",
         inline=False,
     )
-    embed.set_thumbnail(url=MAKK_LOGO)
+    embed.add_field(name="\u200b", value=f"-# 14 000 000 000 documents  |  {FOOTER_CREDIT}", inline=False)
+    embed.add_field(name="\u200b", value=f"{EMOJI_MADE} made by 2xob x pakitorplt", inline=False)
+    embed.set_image(url=BANNER)
     return embed
 
 def build_fiche_embed(r: dict, idx: int, total: int, took) -> discord.Embed:
@@ -778,32 +772,55 @@ async def collect_famille(fiche: dict) -> list[dict]:
             return
         if key in candidats:
             return
+        # Filtre strict : même adresse+nom OU même email OU même téléphone
+        # Même adresse seule sans même nom => pas famille (coloc)
         if not _shares_contact(r, fiche):
             return
         r["_role"] = _detect_role(r, fiche)
         candidats[key] = r
 
-    tasks = []
+    # ── Sources de recherche ──────────────────────────────────────────────────
+    tasks_reverse = []
     if fiche.get("email"):
-        tasks.append(("email", fiche["email"]))
+        tasks_reverse.append(("email", fiche["email"]))
     if fiche.get("telephone"):
-        tasks.append(("phone", fiche["telephone"]))
+        tasks_reverse.append(("phone", fiche["telephone"]))
     if fiche.get("mobile"):
-        tasks.append(("phone", fiche["mobile"]))
+        tasks_reverse.append(("phone", fiche["mobile"]))
 
-    async def run(kind, value):
+    async def run_reverse(kind, value):
         try:
             d = await api_reverse(kind, value)
             return d.get("data", {}).get("results", [])
         except Exception:
             return []
 
-    results_list = await asyncio.gather(*[run(k, v) for k, v in tasks])
-    for results in results_list:
+    # ── Recherche par adresse + nom de famille ────────────────────────────────
+    async def run_adresse_nom():
+        adr  = (fiche.get("adresse") or "").strip()
+        nom  = (fiche.get("nom_famille") or "").strip()
+        cp   = (fiche.get("code_postal") or "").strip()
+        if not adr or not nom:
+            return []
+        payload = {"adresse": adr, "nom_famille": nom, "flexible": False}
+        if cp:
+            payload["code_postal"] = cp
+        try:
+            d = await api_search(payload)
+            return d.get("data", {}).get("results", [])
+        except Exception:
+            return []
+
+    # Lancer toutes les recherches en parallèle
+    all_results = await asyncio.gather(
+        *[run_reverse(k, v) for k, v in tasks_reverse],
+        run_adresse_nom(),
+    )
+    for results in all_results:
         for r in results:
             add(r)
 
-    return sorted(candidats.values(), key=lambda r: ROLE_ORDER.get(r.get("_role", "Famille"), 6))
+    return sorted(candidats.values(), key=lambda r: ROLE_ORDER.get(r.get("_role", "Famille"), 99))
 
 # ─── Approfondir embed ────────────────────────────────────────────────────────
 
@@ -1307,26 +1324,14 @@ class PanelView(discord.ui.View):
             await interaction.response.send_message(content="Acces refuse.", ephemeral=True); return
         await interaction.response.send_modal(AdvancedModal1())
 
-    @discord.ui.button(
-        label="Status",
-        emoji=discord.PartialEmoji.from_str(EMOJI_STATUS),
-        style=discord.ButtonStyle.secondary,
-        custom_id="panel_status",
-        row=1,
-    )
-    async def status(self, interaction: discord.Interaction, button: discord.ui.Button):
-        latency_ms = round(interaction.client.latency * 1000)
-        await interaction.response.send_message(
-            embed=build_status_embed(latency_ms), ephemeral=True
-        )
-
 # ─── Slash commands ───────────────────────────────────────────────────────────
 
 @bot.tree.command(name="panel", description="Deploie le panel Makk Lookup dans ce salon")
 async def panel(interaction: discord.Interaction):
     if not is_admin(interaction.user.id):
         await interaction.response.send_message(content="Reserve aux admins.", ephemeral=True); return
-    await interaction.response.send_message(embed=build_panel_embed(), view=PanelView())
+    latency_ms = round(interaction.client.latency * 1000)
+    await interaction.response.send_message(embed=build_panel_embed(latency_ms), view=PanelView())
 
 @bot.tree.command(name="hide", description="[ADMIN] Cache une personne + associes")
 @app_commands.describe(prenom="Prenom", nom="Nom")
