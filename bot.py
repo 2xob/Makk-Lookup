@@ -1028,11 +1028,7 @@ class AISearchModal(discord.ui.Modal, title="MAKK - Recherche AI"):
     query = discord.ui.TextInput(
         label="Decris ce que tu cherches",
         style=discord.TextStyle.paragraph,
-        placeholder=(
-            "Ex : John Doe ne le 2 mars 1990 a Paris\n"
-            "Ex : Trouve moi John Doe de Bagnolet c'est un 2009\n"
-            "Ex : John Doe sa mere s'appelle Hafida"
-        ),
+        placeholder="Ex : John Doe de Bagnolet c'est un 2009 / sa mere Hafida",
         max_length=300,
     )
 
