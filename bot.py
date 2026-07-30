@@ -204,7 +204,8 @@ MOIS_FR = {
 
 def parse_natural_language(text: str) -> tuple[dict, str]:
     """
-    Demande à l'IA Makk qu'elle te trouve quelqu'un exemple :
+    Makk AI.
+    Exemples supportés :
       - "John Doe ne le 2 mars 1990 a Paris"
       - "Trouve moi John Doe de Bagnolet c'est un 2009"
       - "Trouve moi Johna Doe sont c'est une 2000 elle est dans le 30"
@@ -548,12 +549,12 @@ def build_panel_embed(latency_ms: int = 0) -> discord.Embed:
     embed.add_field(
         name="Recherche AI",
         value=(
-            "Decris en langage naturel ce que tu cherches :\n"
+            "Decris à l'IA ce que tu cherches :\n"
             "• `John Doe ne le 2 mars 1990 a Paris`\n"
             "• `Trouve moi John Doe de Bagnolet c'est un 2009`\n"
-            "• `John Doe sa mere s'appelle Hafida`\n"
+            "• `John Doe sa mere s'appelle Riziki`\n"
             "• `John Doe son frere Kevin`\n"
-            "Le bot parse ta phrase et trouve la personne automatiquement."
+            "Le Makk va trouvé la personne automatiquement."
         ),
         inline=False,
     )
@@ -579,14 +580,14 @@ def build_panel_embed(latency_ms: int = 0) -> discord.Embed:
         name="Approfondir",
         value=(
             "Sur chaque resultat, le bouton Approfondir trouve la famille :\n"
-            "Makk trouve Tous les membres de la famille associés à la personne.\n"
+            "Makk trouve toutes les personnes associés à la personne.\n"
             "Pere, Mere, Frere, Soeur, Fils, Fille, etc."
         ),
         inline=False,
     )
     embed.add_field(
-        name=f"{EMOJI_STATUS} Status du Makk",
-        value=f"```\nBot      : En ligne\nLatence  : {latency_ms} ms\n```",
+        name="Status du Makk",
+        value=f"{EMOJI_STATUS} Makk Lookup : En ligne\n```\nLatence : {latency_ms} ms\n```",
         inline=False,
     )
     embed.add_field(name="\u200b", value=f"-# 14 000 000 000 documents  |  {FOOTER_CREDIT}", inline=False)
