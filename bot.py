@@ -38,7 +38,7 @@ BANNER = (
     "&=&format=webp&quality=lossless&width=1232&height=693"
 )
 
-FOOTER_CREDIT = "-- MAKK LOOKUP / @2xob - @pakitorplt / --"
+FOOTER_CREDIT = "MAKK LOOKUP | @2xob - @pakitorplt"
 
 MAKK_LOGO    = "https://media.discordapp.net/attachments/1507098325311160563/1532355827711610983/Makk_PFP.png?ex=6a6c8d13&is=6a6b3b93&hm=c9be1745e3be270ce0faf7dc476b5d0dcaed61597069da7c85a11fac0f77d866&=&format=webp&quality=lossless&width=768&height=768"
 
@@ -204,12 +204,11 @@ MOIS_FR = {
 
 def parse_natural_language(text: str) -> tuple[dict, str]:
     """
-    Parse une phrase en langage naturel avec tolérance aux fautes et variantes.
-    Exemples supportés :
+    Demande à l'IA Makk qu'elle te trouve quelqu'un exemple :
       - "John Doe ne le 2 mars 1990 a Paris"
       - "Trouve moi John Doe de Bagnolet c'est un 2009"
       - "Trouve moi Johna Doe sont c'est une 2000 elle est dans le 30"
-      - "John Doe sa mere s'appelle Hafida"
+      - "John Doe sa mere s'appelle Riziki"
       - "John Doe son frere Kevin"
       - "John Doe habitant Lyon email john@mail.fr"
     """
@@ -580,8 +579,8 @@ def build_panel_embed(latency_ms: int = 0) -> discord.Embed:
         name="Approfondir",
         value=(
             "Sur chaque resultat, le bouton Approfondir trouve la famille :\n"
-            "meme email, telephone, ou meme adresse + meme nom de famille.\n"
-            "Detection auto des roles : Pere, Mere, Frere, Soeur, Fils, Fille, etc."
+            "Makk trouve Tous les membres de la famille associés à la personne.\n"
+            "Pere, Mere, Frere, Soeur, Fils, Fille, etc."
         ),
         inline=False,
     )
