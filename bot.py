@@ -993,11 +993,7 @@ class AISearchModal(discord.ui.Modal, title="MAKK - Recherche AI"):
     query = discord.ui.TextInput(
         label="Decris ce que tu cherches",
         style=discord.TextStyle.paragraph,
-        placeholder=(
-            "Ex : John Doe ne le 2 mars 1990 a Paris\n"
-            "Ex : Sophie Martin habitant Lyon email sophie@mail.fr\n"
-            "Ex : Homme ne en 1985 plaque AB-123-CD"
-        ),
+        placeholder="Ex : John Doe ne le 2 mars 1990 a Paris",
         max_length=300,
     )
 
