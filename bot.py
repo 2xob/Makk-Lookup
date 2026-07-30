@@ -40,6 +40,12 @@ BANNER = (
 
 FOOTER_CREDIT = "-- MAKK LOOKUP / @2xob - @pakitorplt / --"
 
+# Emoji serveur pour le bouton "Recherche rapide"
+# Remplace le nom et l'ID par ceux de ton emoji serveur
+# Ex: si ton emoji s'appelle "lookup" avec l'ID 1234567890123456789
+# => LOOKUP_EMOJI = "<:lookup:1234567890123456789>"
+LOOKUP_EMOJI = "<:lookup:1234567890123456789>"
+
 intents = discord.Intents.default()
 intents.message_content = True
 bot = commands.Bot(command_prefix="!", intents=intents)
@@ -176,20 +182,64 @@ MOIS_FR = {
 }
 
 def parse_natural_language(text: str) -> tuple[dict, str]:
+    """
+    Parse une phrase en langage naturel.
+    Supporte :
+      - "John Doe ne le 2 mars 1990 a Paris"
+      - "Trouve moi John Doe de Bagnolet c'est un 2009"
+      - "Trouve moi John Doe sa mere s'appelle Hafida"
+      - "Trouve moi John Doe son frere s'appelle Kevin"
+      - "John Doe habitant Lyon email john@mail.fr"
+    """
     payload: dict = {"flexible": True}
     labels: list[str] = []
     t = text.strip()
 
-    # Date complète : "2 mars 1990"
-    mois_pattern = "|".join(MOIS_FR.keys())
-    m = re.search(rf"\b(\d{{1,2}})\s+({mois_pattern})\s+(\d{{4}})\b", t, re.IGNORECASE)
-    if m:
-        j, mois_str, an = m.group(1), m.group(2).lower(), m.group(3)
-        payload["date_naissance"] = f"{int(j):02d}/{MOIS_FR[mois_str]:02d}/{an}"
-        labels.append(f"ne le {j} {mois_str} {an}")
-        t = t[:m.start()] + " " + t[m.end():]
+    # ── Membres de la famille (mere, pere, frere, soeur) ─────────────────────
+    # On extrait le prenom du membre et on l'exclut pour ne pas le confondre
+    # avec le prenom de la cible principale.
+    famille_prenoms_exclus: set[str] = set()
+    famille_noms_exclus:    set[str] = set()
 
-    # Date JJ/MM/AAAA
+    famille_patterns = [
+        r"(?:sa|son)\s+(?:m[eè]re|maman)\s+(?:s'?appelle|est|se nomme|prenom(?:me)?e?)\s+([A-ZÀ-Ÿa-zà-ÿ\-]+)",
+        r"(?:sa|son)\s+(?:p[eè]re|papa)\s+(?:s'?appelle|est|se nomme|prenom(?:me)?e?)\s+([A-ZÀ-Ÿa-zà-ÿ\-]+)",
+        r"(?:sa|son)\s+(?:grande?\s+)?(?:fr[eè]re|soeur|s[oœ]ur)\s+(?:s'?appelle|est|se nomme|prenom(?:me)?e?)\s+([A-ZÀ-Ÿa-zà-ÿ\-]+)",
+        r"(?:sa|son)\s+(?:petit(?:e)?\s+)?(?:fr[eè]re|soeur|s[oœ]ur)\s+(?:s'?appelle|est|se nomme|prenom(?:me)?e?)\s+([A-ZÀ-Ÿa-zà-ÿ\-]+)",
+        # sans verbe : "sa mere Hafida", "son frere Kevin"
+        r"(?:sa|son)\s+(?:m[eè]re|maman|p[eè]re|papa|fr[eè]re|soeur|s[oœ]ur)\s+([A-ZÀ-Ÿa-zà-ÿ\-]{2,})",
+    ]
+    for pat in famille_patterns:
+        fm = re.search(pat, t, re.IGNORECASE)
+        if fm:
+            famille_prenoms_exclus.add(fm.group(1).lower())
+            t = t[:fm.start()] + " " + t[fm.end():]
+
+    # ── Annee seule : "c'est un 2009" / "en 2009" / "ne en 1990" ─────────────
+    if "date_naissance" not in payload and "annee_naissance" not in payload:
+        m = re.search(
+            r"(?:c'?est\s+un[e]?\s+|il\s+est\s+de\s+|elle\s+est\s+de\s+|"
+            r"n[ée]+e?\s+en\s+|de\s+(?:l'?ann[ée]e\s+)?|ann[ée]e\s+|"
+            r"\ben\s+)"
+            r"((?:19|20)\d{2})",
+            t, re.IGNORECASE
+        )
+        if m:
+            payload["annee_naissance"] = m.group(1)
+            labels.append(f"ne en {m.group(1)}")
+            t = t[:m.start()] + " " + t[m.end():]
+
+    # ── Date complete : "2 mars 1990" ──
+    if "date_naissance" not in payload:
+        mois_pattern = "|".join(MOIS_FR.keys())
+        m = re.search(rf"\b(\d{{1,2}})\s+({mois_pattern})\s+(\d{{4}})\b", t, re.IGNORECASE)
+        if m:
+            j, mois_str, an = m.group(1), m.group(2).lower(), m.group(3)
+            payload["date_naissance"] = f"{int(j):02d}/{MOIS_FR[mois_str]:02d}/{an}"
+            labels.append(f"ne le {j} {mois_str} {an}")
+            t = t[:m.start()] + " " + t[m.end():]
+
+    # ── Date JJ/MM/AAAA ──
     if "date_naissance" not in payload:
         m = re.search(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", t)
         if m:
@@ -197,22 +247,14 @@ def parse_natural_language(text: str) -> tuple[dict, str]:
             labels.append(f"ne le {m.group(0)}")
             t = t[:m.start()] + " " + t[m.end():]
 
-    # Annee seule : "ne en 1990"
-    if "date_naissance" not in payload:
-        m = re.search(r"\bne+e?\s+en\s+(\d{4})\b", t, re.IGNORECASE)
-        if m:
-            payload["annee_naissance"] = m.group(1)
-            labels.append(f"ne en {m.group(1)}")
-            t = t[:m.start()] + " " + t[m.end():]
-
-    # Email
+    # ── Email ──
     m = re.search(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}", t)
     if m:
         payload["email"] = m.group(0)
         labels.append(m.group(0))
         t = t[:m.start()] + " " + t[m.end():]
 
-    # Telephone
+    # ── Telephone ──
     m = re.search(r"(\+33|0033|0)\d[\s.\-]?\d{2}[\s.\-]?\d{2}[\s.\-]?\d{2}[\s.\-]?\d{2}", t)
     if m:
         num = re.sub(r"[\s.\-]", "", m.group(0))
@@ -220,28 +262,28 @@ def parse_natural_language(text: str) -> tuple[dict, str]:
         labels.append(num)
         t = t[:m.start()] + " " + t[m.end():]
 
-    # IP
+    # ── IP ──
     m = re.search(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", t)
     if m:
         payload["adresse_ip"] = m.group(0)
         labels.append(m.group(0))
         t = t[:m.start()] + " " + t[m.end():]
 
-    # IBAN
+    # ── IBAN ──
     m = re.search(r"\bFR[A-Z0-9]{23,}\b", t, re.IGNORECASE)
     if m:
         payload["iban"] = m.group(0).upper()
         labels.append(m.group(0).upper())
         t = t[:m.start()] + " " + t[m.end():]
 
-    # SIRET
+    # ── SIRET ──
     m = re.search(r"\b\d{14}\b", t)
     if m:
         payload["siret"] = m.group(0)
         labels.append(f"SIRET:{m.group(0)}")
         t = t[:m.start()] + " " + t[m.end():]
 
-    # SIREN
+    # ── SIREN ──
     if "siret" not in payload:
         m = re.search(r"\b\d{9}\b", t)
         if m:
@@ -249,21 +291,21 @@ def parse_natural_language(text: str) -> tuple[dict, str]:
             labels.append(f"SIREN:{m.group(0)}")
             t = t[:m.start()] + " " + t[m.end():]
 
-    # Plaque
+    # ── Plaque ──
     m = re.search(r"\b[A-Z]{2}-?\d{3}-?[A-Z]{2}\b", t, re.IGNORECASE)
     if m:
         payload["immatriculation"] = m.group(0).upper().replace("-", "")
         labels.append(m.group(0).upper())
         t = t[:m.start()] + " " + t[m.end():]
 
-    # Discord ID
+    # ── Discord ID ──
     m = re.search(r"\b\d{17,20}\b", t)
     if m and is_discord_id(m.group(0)):
         payload["discord_id"] = m.group(0)
         labels.append(f"Discord:{m.group(0)}")
         t = t[:m.start()] + " " + t[m.end():]
 
-    # Ville de naissance : "ne a X"
+    # ── Ville de naissance : "ne a X" ──
     m = re.search(
         r"\bne+e?\s+[àa]\s+([A-ZÀ-Ÿa-zà-ÿ\-]{2,}(?:\s+[A-ZÀ-Ÿa-zà-ÿ\-]{2,})?)",
         t, re.IGNORECASE
@@ -275,37 +317,48 @@ def parse_natural_language(text: str) -> tuple[dict, str]:
             labels.append(f"ne a {vn.capitalize()}")
         t = t[:m.start()] + " " + t[m.end():]
 
-    # Ville de residence
+    # ── Ville de residence ──
+    # "de Bagnolet", "habitant Lyon", "a Lyon", "vivant a X"
     if "ville" not in payload:
         m = re.search(
-            r"(?:habitant\s+[àa]|vivant\s+[àa]|domicili[ée]\s+[àa]|r[ée]sidant\s+[àa]|[àa])\s+"
-            r"([A-ZÀ-Ÿa-zà-ÿ\-]{3,}(?:\s+[A-ZÀ-Ÿa-zà-ÿ\-]{3,})?)",
+            r"(?:habitant\s+(?:[àa]\s+)?|vivant\s+[àa]\s+|domicili[ée]\s+[àa]\s+"
+            r"|r[ée]sidant\s+[àa]\s+|\bde\s+|\b[àa]\s+)"
+            r"([A-ZÀ-Ÿa-zà-ÿ][A-ZÀ-Ÿa-zà-ÿ\-]{2,}(?:\s+[A-ZÀ-Ÿa-zà-ÿ\-]{2,})?)",
             t, re.IGNORECASE
         )
         if m:
             vv = m.group(1).strip().rstrip(".,")
-            exclus = {"le","la","les","un","une","des","du","de","qui","que","et","ou","partir","cause"}
-            if vv.lower() not in exclus and len(vv) > 2:
+            exclus = {
+                "le","la","les","un","une","des","du","de","qui","que","et","ou",
+                "partir","cause","moi","toi","lui","elle","nous","vous","eux",
+                "trouve","trouver","cherche","rien","plus","moins","tout","quel",
+            }
+            if vv.lower() not in exclus and len(vv) >= 3:
                 payload["ville"] = vv.capitalize()
                 labels.append(f"a {vv.capitalize()}")
-            t = t[:m.start()] + " " + t[m.end():]
+                t = t[:m.start()] + " " + t[m.end():]
 
-    # Nettoyage mots parasites
+    # ── Nettoyage mots parasites ──
     noise = (
         r"\b(trouve|trouver|cherche|chercher|recherche|rechercher|moi|svp|stp|"
-        r"info|infos|sur|pour|avec|qui|s'appelle|sappelle|prenomme|nomme|"
-        r"personne|individu|homme|femme|monsieur|madame|le|la|les|un|une|"
-        r"des|du|de|et|ou|au|aux|je|veux|veut|voudrais|besoin|savoir)\b"
+        r"info|infos|sur|pour|avec|qui|sa|son|leur|c'?est|il|elle|"
+        r"s'?appelle|sappelle|appelle|nomme|prenomme|"
+        r"mere|maman|pere|papa|frere|soeur|"
+        r"personne|individu|homme|femme|monsieur|madame|"
+        r"le|la|les|un|une|des|du|de|et|ou|au|aux|"
+        r"je|veux|veut|voudrais|besoin|savoir|connaitre)\b"
     )
     t = re.sub(noise, " ", t, flags=re.IGNORECASE)
     t = re.sub(r"[^\w\sÀ-ÿ\-]", " ", t)
     t = re.sub(r"\s{2,}", " ", t).strip()
 
-    # Prenom + Nom depuis les tokens restants
+    # ── Prenom + Nom depuis les tokens restants ──
     tokens = [
         tok for tok in re.split(r"[\s,;]+", t)
         if re.match(r"^[A-ZÀ-Ÿa-zà-ÿ\-]{2,}$", tok)
         and tok.lower() not in {"le","la","les","de","du","des","et","ou","au","aux"}
+        and tok.lower() not in famille_prenoms_exclus
+        and tok.lower() not in famille_noms_exclus
     ]
     if len(tokens) >= 2:
         payload["prenom"]      = tokens[0].capitalize()
@@ -441,7 +494,14 @@ def build_panel_embed() -> discord.Embed:
     )
     embed.add_field(
         name="Recherche AI",
-        value="Decris en langage naturel ce que tu cherches :\n\"John Doe ne le 2 mars 1990 a Paris\"\nLe bot parse ta phrase, trouve la personne et toute sa famille automatiquement.",
+        value=(
+            "Decris en langage naturel ce que tu cherches :\n"
+            "• `John Doe ne le 2 mars 1990 a Paris`\n"
+            "• `Trouve moi John Doe de Bagnolet c'est un 2009`\n"
+            "• `John Doe sa mere s'appelle Hafida`\n"
+            "• `John Doe son frere Kevin`\n"
+            "Le bot parse ta phrase et trouve la personne automatiquement."
+        ),
         inline=False,
     )
     embed.add_field(
@@ -502,7 +562,6 @@ FAM_PER_PAGE = 8
 
 # ─── Roles famille ────────────────────────────────────────────────────────────
 
-# Ordre d'affichage des roles
 ROLE_ORDER = {
     "Mere":                   0,
     "Pere":                   1,
@@ -534,7 +593,6 @@ def _get_emails(r: dict) -> set[str]:
     return {r["email"].lower()} if r.get("email") else set()
 
 def _shares_contact(c: dict, f: dict) -> bool:
-    """True si email commun OU numero commun."""
     if _get_emails(c) & _get_emails(f):
         return True
     if _get_nums(c) & _get_nums(f):
@@ -542,26 +600,15 @@ def _shares_contact(c: dict, f: dict) -> bool:
     return False
 
 def _detect_genre(candidate: dict) -> str:
-    """
-    Retourne 'F', 'M' ou '' depuis les champs genre/civilite/prenom.
-    On evite les faux positifs en testant des valeurs exactes ou des sous-chaines claires.
-    """
     raw = (candidate.get("genre") or candidate.get("civilite") or "").strip().lower()
-
-    # Valeurs explicitement feminines
     if raw in ("f", "femme", "féminin", "feminin", "mme", "madame", "mme.", "w", "woman", "female"):
         return "F"
-    # Valeurs explicitement masculines
     if raw in ("m", "homme", "masculin", "mr", "mr.", "m.", "monsieur", "man", "male", "h"):
         return "M"
-
-    # Parfois le champ contient un mot plus long : "Madame", "Monsieur", "Féminin", etc.
     if any(x in raw for x in ("madame", "féminin", "feminin", "woman", "female")):
         return "F"
     if any(x in raw for x in ("monsieur", "masculin", "man", "male")):
         return "M"
-
-    # Essai sur le prenom : liste de prenoms feminins courants (heuristique legere)
     prenom = (candidate.get("prenom") or "").strip().lower()
     prenoms_f = {
         "marie","sophie","julie","camille","laura","sarah","emma","lea","alice","chloe",
@@ -570,7 +617,7 @@ def _detect_genre(candidate: dict) -> str:
         "anne","helene","sylvie","monique","nicole","martine","brigitte","jacqueline",
         "françoise","francoise","christiane","danielle","nadine","patricia","veronique",
         "aurelie","anaïs","anais","justine","oceane","elise","mathilde","margot",
-        "noemie","jade","lola","eva","zoe","iris","luna","lou","lilou","eva",
+        "noemie","jade","lola","eva","zoe","iris","luna","lou","lilou",
     }
     prenoms_m = {
         "jean","pierre","paul","nicolas","thomas","julien","alexandre","david","marc",
@@ -585,50 +632,35 @@ def _detect_genre(candidate: dict) -> str:
         return "F"
     if prenom in prenoms_m:
         return "M"
-
-    return ""  # inconnu
+    return ""
 
 
 def _detect_role(candidate: dict, fiche: dict) -> str:
     year_c = _extract_year(candidate.get("date_naissance"))
     year_f = _extract_year(fiche.get("date_naissance"))
-    genre  = _detect_genre(candidate)  # 'F', 'M' ou ''
+    genre  = _detect_genre(candidate)
 
     if year_c and year_f:
-        diff = year_f - year_c  # positif = candidat plus vieux que la cible
-
-        # Parent : au moins 18 ans de plus que la cible, ne entre 1940 et 1985
+        diff = year_f - year_c
         if 18 <= diff <= 60 and 1940 <= year_c <= 1985:
-            if genre == "F":
-                return "Mere"
-            elif genre == "M":
-                return "Pere"
-            else:
-                return "Parent"  # genre inconnu : on ne devine pas
-
-        # Frere/soeur : meme generation (±17 ans)
+            if genre == "F":   return "Mere"
+            elif genre == "M": return "Pere"
+            else:              return "Parent"
         if abs(diff) <= 17:
-            if diff > 2:    # candidat plus vieux de plus de 2 ans
+            if diff > 2:
                 return "Grande soeur" if genre == "F" else ("Grand frere" if genre == "M" else "Frere/Soeur aine(e)")
-            elif diff < -2: # candidat plus jeune de plus de 2 ans
+            elif diff < -2:
                 return "Petite soeur" if genre == "F" else ("Petit frere" if genre == "M" else "Frere/Soeur cadet(te)")
-            else:           # meme age (±2 ans)
+            else:
                 return "Soeur" if genre == "F" else ("Frere" if genre == "M" else "Frere/Soeur")
 
-    # Pas de dates : on met juste le genre si connu
-    if genre == "F":
-        return "Famille (F)"
-    if genre == "M":
-        return "Famille (M)"
+    if genre == "F": return "Famille (F)"
+    if genre == "M": return "Famille (M)"
     return "Famille"
 
 # ─── Collecte famille ─────────────────────────────────────────────────────────
 
 async def collect_famille(fiche: dict) -> list[dict]:
-    """
-    Cherche uniquement via email commun ou numero commun.
-    Pas d'adresse seule, pas de nom seul.
-    """
     prenom_f = fiche.get("prenom", "").lower()
     nom_f    = fiche.get("nom_famille", "").lower()
     candidats: dict[str, dict] = {}
@@ -821,7 +853,7 @@ class ResultView(discord.ui.View):
         self.page += 1; self._sync_buttons()
         await interaction.response.edit_message(embed=build_page_embed(self.results, self.meta, self.page), view=self)
 
-    @discord.ui.button(label="Approfondir", style=discord.ButtonStyle.primary, custom_id="rv_approf")
+    @discord.ui.button(label="Approfondir", style=discord.ButtonStyle.secondary, custom_id="rv_approf")
     async def approfondir(self, interaction: discord.Interaction, button: discord.ui.Button):
         fiche = self.results[self.page]
         if len(self.results) == 1:
@@ -848,13 +880,18 @@ class ResultView(discord.ui.View):
 # ─── Logique centralisee ──────────────────────────────────────────────────────
 
 async def do_lookup(interaction: discord.Interaction, payload: dict, label: str, slug: str):
+    # Nettoie le payload : retire les valeurs vides ou None
+    payload = {k: v for k, v in payload.items() if v is not None and v != ""}
+    logger.info(f"[do_lookup] user={interaction.user.id}  label={label!r}  payload={payload}")
     try:
         data = await api_search(payload)
     except aiohttp.ClientResponseError as e:
+        logger.error(f"[do_lookup] API {e.status}: {e.message}  payload={payload}")
         await interaction.followup.send(content=f"Erreur API (code {e.status})", ephemeral=True); return
     except aiohttp.ServerTimeoutError:
         await interaction.followup.send(content="L'API n'a pas repondu a temps.", ephemeral=True); return
     except Exception as e:
+        logger.error(f"[do_lookup] Exception: {e}  payload={payload}")
         await interaction.followup.send(content=f"Erreur : {e}", ephemeral=True); return
 
     results = data.get("data", {}).get("results", [])
@@ -869,13 +906,16 @@ async def do_lookup(interaction: discord.Interaction, payload: dict, label: str,
     await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
 async def do_reverse(interaction: discord.Interaction, kind: str, value: str):
+    logger.info(f"[do_reverse] user={interaction.user.id}  kind={kind}  value={value!r}")
     try:
         data = await api_reverse(kind, value)
     except aiohttp.ClientResponseError as e:
+        logger.error(f"[do_reverse] API {e.status}: {e.message}")
         await interaction.followup.send(content=f"Erreur API (code {e.status})", ephemeral=True); return
     except aiohttp.ServerTimeoutError:
         await interaction.followup.send(content="L'API n'a pas repondu a temps.", ephemeral=True); return
     except Exception as e:
+        logger.error(f"[do_reverse] Exception: {e}")
         await interaction.followup.send(content=f"Erreur : {e}", ephemeral=True); return
 
     results = data.get("data", {}).get("results", [])
@@ -889,44 +929,6 @@ async def do_reverse(interaction: discord.Interaction, kind: str, value: str):
     filename = f"makklookup_reverse_{kind}_{value[:20]}.txt"
     view     = ResultView(txt, filename, results, meta, label)
     await interaction.followup.send(embed=embed, view=view, ephemeral=True)
-
-# ─── do_lookup_then_famille : pour la recherche AI ───────────────────────────
-
-async def do_lookup_then_famille(interaction: discord.Interaction, payload: dict, label: str, slug: str):
-    """
-    Cherche la personne via l'API, puis lance automatiquement la recherche famille.
-    Affiche d'abord la fiche principale, puis la famille dessous.
-    """
-    try:
-        data = await api_search(payload)
-    except aiohttp.ClientResponseError as e:
-        await interaction.followup.send(content=f"Erreur API (code {e.status})", ephemeral=True); return
-    except aiohttp.ServerTimeoutError:
-        await interaction.followup.send(content="L'API n'a pas repondu a temps.", ephemeral=True); return
-    except Exception as e:
-        await interaction.followup.send(content=f"Erreur : {e}", ephemeral=True); return
-
-    results = data.get("data", {}).get("results", [])
-    meta    = data.get("meta", {})
-
-    if not results:
-        await interaction.followup.send(content=build_no_result_text(label), ephemeral=True); return
-
-    # Affiche la fiche principale
-    embed    = build_page_embed(results, meta, 0)
-    txt      = build_txt(label, results, meta)
-    filename = f"makklookup_{slug}.txt"
-    view     = ResultView(txt, filename, results, meta, label)
-    await interaction.followup.send(embed=embed, view=view, ephemeral=True)
-
-    # Cherche la famille de la premiere fiche automatiquement
-    fiche   = results[0]
-    membres = await collect_famille(fiche)
-    if membres:
-        fam_label = f"{fiche.get('prenom', '')} {fiche.get('nom_famille', '')}".strip()
-        fam_embed = build_approfondir_embed(membres, 0)
-        fam_view  = FamilleView(membres, fam_label)
-        await interaction.followup.send(embed=fam_embed, view=fam_view, ephemeral=True)
 
 # ─── Modals ───────────────────────────────────────────────────────────────────
 
@@ -993,7 +995,11 @@ class AISearchModal(discord.ui.Modal, title="MAKK - Recherche AI"):
     query = discord.ui.TextInput(
         label="Decris ce que tu cherches",
         style=discord.TextStyle.paragraph,
-        placeholder="Ex : John Doe ne le 2 mars 1990 a Paris",
+        placeholder=(
+            "Ex : John Doe ne le 2 mars 1990 a Paris\n"
+            "Ex : Trouve moi John Doe de Bagnolet c'est un 2009\n"
+            "Ex : John Doe sa mere s'appelle Hafida"
+        ),
         max_length=300,
     )
 
@@ -1005,12 +1011,16 @@ class AISearchModal(discord.ui.Modal, title="MAKK - Recherche AI"):
         raw            = self.query.value.strip()
         payload, label = parse_natural_language(raw)
 
+        # Retire les valeurs vides avant tout traitement
+        payload = {k: v for k, v in payload.items() if v is not None and v != ""}
+
         useful_keys = {k for k in payload if k != "flexible"}
         if not useful_keys:
             await interaction.followup.send(
                 content=(
                     "Je n'ai pas pu extraire d'informations exploitables.\n"
-                    "Essaie : `John Doe ne le 2 mars 1990 a Paris`"
+                    "Essaie : `John Doe ne le 2 mars 1990 a Paris`\n"
+                    "Ou : `John Doe de Bagnolet c'est un 2009`"
                 ),
                 ephemeral=True
             ); return
@@ -1022,8 +1032,7 @@ class AISearchModal(discord.ui.Modal, title="MAKK - Recherche AI"):
 
         logger.info(f"[AI] user={interaction.user.id}  query={raw!r}  payload={payload}")
         slug = re.sub(r"[^a-z0-9]", "_", label.lower())[:40]
-        # Cherche la personne ET sa famille automatiquement
-        await do_lookup_then_famille(interaction, payload, label, slug)
+        await do_lookup(interaction, payload, label, slug)
 
 
 # ─── Recherche avancee ────────────────────────────────────────────────────────
@@ -1160,19 +1169,34 @@ class PanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(label="Recherche rapide", style=discord.ButtonStyle.primary, custom_id="panel_quick")
+    # Bouton "Recherche rapide" avec emoji serveur — style secondary (gris, discret)
+    # Discord n'a pas de bouton jaune natif ; tous les panels MAKK sont en secondary.
+    # L'emoji serveur est positionné via discord.PartialEmoji.from_str(LOOKUP_EMOJI).
+    @discord.ui.button(
+        label="Recherche rapide",
+        style=discord.ButtonStyle.secondary,
+        custom_id="panel_quick",
+    )
     async def quick(self, interaction: discord.Interaction, button: discord.ui.Button):
         if is_blocked(interaction.user.id):
             await interaction.response.send_message(content="Acces refuse.", ephemeral=True); return
         await interaction.response.send_modal(QuickSearchModal())
 
-    @discord.ui.button(label="Recherche AI", style=discord.ButtonStyle.success, custom_id="panel_ai")
+    @discord.ui.button(
+        label="Recherche AI",
+        style=discord.ButtonStyle.secondary,
+        custom_id="panel_ai",
+    )
     async def ai_search(self, interaction: discord.Interaction, button: discord.ui.Button):
         if is_blocked(interaction.user.id):
             await interaction.response.send_message(content="Acces refuse.", ephemeral=True); return
         await interaction.response.send_modal(AISearchModal())
 
-    @discord.ui.button(label="Recherche avancee", style=discord.ButtonStyle.secondary, custom_id="panel_advanced")
+    @discord.ui.button(
+        label="Recherche avancee",
+        style=discord.ButtonStyle.secondary,
+        custom_id="panel_advanced",
+    )
     async def advanced(self, interaction: discord.Interaction, button: discord.ui.Button):
         if is_blocked(interaction.user.id):
             await interaction.response.send_message(content="Acces refuse.", ephemeral=True); return
@@ -1185,21 +1209,6 @@ async def panel(interaction: discord.Interaction):
     if not is_admin(interaction.user.id):
         await interaction.response.send_message(content="Reserve aux admins.", ephemeral=True); return
     await interaction.response.send_message(embed=build_panel_embed(), view=PanelView())
-
-@bot.tree.command(name="lookup", description="Recherche directe intelligente")
-@app_commands.describe(query="Nom, email, telephone, IBAN, plaque, IP, Discord ID...")
-async def lookup_cmd(interaction: discord.Interaction, query: str):
-    if is_blocked(interaction.user.id):
-        await interaction.response.send_message(content="Acces refuse.", ephemeral=True); return
-    await interaction.response.defer(ephemeral=True, thinking=True)
-    q = query.strip()
-    kind, payload = detect_query(q)
-    if kind in ("email", "phone"):
-        val = payload.get("email") or payload.get("phone")
-        await do_reverse(interaction, kind, val)
-    else:
-        label = q; slug = re.sub(r"[^a-z0-9]", "_", q.lower())[:40]
-        await do_lookup(interaction, payload, label, slug)
 
 @bot.tree.command(name="hide", description="[ADMIN] Cache une personne + associes")
 @app_commands.describe(prenom="Prenom", nom="Nom")
@@ -1273,7 +1282,7 @@ async def on_ready():
     except Exception as e:
         logger.error(f"Sync echouee : {e}")
     await bot.change_presence(activity=discord.Activity(
-        type=discord.ActivityType.watching, name="/lookup | MAKK LOOKUP"))
+        type=discord.ActivityType.watching, name="MAKK LOOKUP"))
 
 if __name__ == "__main__":
     bot.run(DISCORD_TOKEN)
