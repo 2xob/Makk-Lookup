@@ -42,10 +42,13 @@ FOOTER_CREDIT = "-- MAKK LOOKUP / @2xob - @pakitorplt / --"
 
 MAKK_LOGO    = "https://media.discordapp.net/attachments/1507098325311160563/1532355827711610983/Makk_PFP.png?ex=6a6c8d13&is=6a6b3b93&hm=c9be1745e3be270ce0faf7dc476b5d0dcaed61597069da7c85a11fac0f77d866&=&format=webp&quality=lossless&width=768&height=768"
 
-# Emojis serveur — format <:nom:id> ; le nom peut etre n'importe quoi de valide
-EMOJI_LOOKUP     = "<:makklookup:1510050020806627499>"   # bouton Recherche rapide
-EMOJI_APPROFONDIR = "<:makkfamille:1510087891873693887>" # bouton Approfondir
-EMOJI_TITLE      = "<:makklogo:1510050193540780073>"     # titre panel
+# Emojis serveur — format <:nom:id> ; le nom est ignoré par Discord, seul l'ID compte
+EMOJI_LOOKUP      = "<:makkrapide:1510050020806627499>"    # bouton Recherche rapide
+EMOJI_APPROFONDIR = "<:makkfamille:1510087891873693887>"   # bouton Approfondir
+EMOJI_TITLE       = "<:makklogo:1510050193540780073>"      # titre panel
+EMOJI_AI          = "<:makkai:1532362305558286406>"         # bouton Recherche AI
+EMOJI_AVANCEE     = "<:makkavancee:1510411093846266017>"   # bouton Recherche avancee
+EMOJI_MADE        = "<:makkstar:1510086545456103516>"       # made by footer
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -533,6 +536,7 @@ def build_panel_embed() -> discord.Embed:
         inline=False,
     )
     embed.add_field(name="\u200b", value=f"-# 14 000 000 000 documents  |  {FOOTER_CREDIT}", inline=False)
+    embed.add_field(name="\u200b", value=f"{EMOJI_MADE} made by 2xob x pakitorplt", inline=False)
     embed.set_image(url=BANNER)
     return embed
 
@@ -907,8 +911,10 @@ class ResultView(discord.ui.View):
 # ─── Logique centralisee ──────────────────────────────────────────────────────
 
 async def do_lookup(interaction: discord.Interaction, payload: dict, label: str, slug: str):
-    # Nettoie le payload : retire les valeurs vides ou None
-    payload = {k: v for k, v in payload.items() if v is not None and v != ""}
+    # Nettoie le payload : retire valeurs vides/None et clés non supportées par l'API
+    INVALID_KEYS = {"q"}
+    payload = {k: v for k, v in payload.items()
+               if v is not None and v != "" and k not in INVALID_KEYS}
     logger.info(f"[do_lookup] user={interaction.user.id}  label={label!r}  payload={payload}")
     try:
         data = await api_search(payload)
@@ -1038,8 +1044,10 @@ class AISearchModal(discord.ui.Modal, title="MAKK - Recherche AI"):
         raw            = self.query.value.strip()
         payload, label = parse_natural_language(raw)
 
-        # Retire les valeurs vides avant tout traitement
-        payload = {k: v for k, v in payload.items() if v is not None and v != ""}
+        # Retire les valeurs vides, None, ET la clé "q" (non supportée par l'API)
+        INVALID_KEYS = {"q"}
+        payload = {k: v for k, v in payload.items()
+                   if v is not None and v != "" and k not in INVALID_KEYS}
 
         useful_keys = {k for k in payload if k != "flexible"}
         if not useful_keys:
@@ -1209,6 +1217,7 @@ class PanelView(discord.ui.View):
 
     @discord.ui.button(
         label="Recherche AI",
+        emoji=discord.PartialEmoji.from_str(EMOJI_AI),
         style=discord.ButtonStyle.secondary,
         custom_id="panel_ai",
     )
@@ -1219,6 +1228,7 @@ class PanelView(discord.ui.View):
 
     @discord.ui.button(
         label="Recherche avancee",
+        emoji=discord.PartialEmoji.from_str(EMOJI_AVANCEE),
         style=discord.ButtonStyle.secondary,
         custom_id="panel_advanced",
     )
