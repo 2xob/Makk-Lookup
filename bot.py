@@ -44,7 +44,7 @@ FOOTER_CREDIT = "-- MAKK LOOKUP / @2xob - @pakitorplt / --"
 # Remplace le nom et l'ID par ceux de ton emoji serveur
 # Ex: si ton emoji s'appelle "lookup" avec l'ID 1234567890123456789
 # => LOOKUP_EMOJI = "<:lookup:1234567890123456789>"
-LOOKUP_EMOJI = "<:lookup:1234567890123456789>"
+LOOKUP_EMOJI = "<:lookup:1510050020806627499>"
 
 intents = discord.Intents.default()
 intents.message_content = True
