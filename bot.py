@@ -40,11 +40,12 @@ BANNER = (
 
 FOOTER_CREDIT = "-- MAKK LOOKUP / @2xob - @pakitorplt / --"
 
-# Emoji serveur pour le bouton "Recherche rapide"
-# Remplace le nom et l'ID par ceux de ton emoji serveur
-# Ex: si ton emoji s'appelle "lookup" avec l'ID 1234567890123456789
-# => LOOKUP_EMOJI = "<:lookup:1234567890123456789>"
-LOOKUP_EMOJI = "<:lookup:1510050020806627499>"
+MAKK_LOGO    = "https://media.discordapp.net/attachments/1507098325311160563/1532355827711610983/Makk_PFP.png?ex=6a6c8d13&is=6a6b3b93&hm=c9be1745e3be270ce0faf7dc476b5d0dcaed61597069da7c85a11fac0f77d866&=&format=webp&quality=lossless&width=768&height=768"
+
+# Emojis serveur — format <:nom:id> ; le nom peut etre n'importe quoi de valide
+EMOJI_LOOKUP     = "<:makklookup:1510050020806627499>"   # bouton Recherche rapide
+EMOJI_APPROFONDIR = "<:makkfamille:1510087891873693887>" # bouton Approfondir
+EMOJI_TITLE      = "<:makklogo:1510050193540780073>"     # titre panel
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -479,7 +480,7 @@ def build_no_result_text(label: str) -> str:
 
 def build_panel_embed() -> discord.Embed:
     embed = discord.Embed(
-        title="MAKK LOOKUP",
+        title=f"MAKK LOOKUP  {EMOJI_TITLE}",
         description=(
             "Base de donnees de **14 milliards** de documents indexes.\n"
             "Retrouvez instantanement une personne a partir de n'importe quelle information.\n"
@@ -550,6 +551,7 @@ def build_fiche_embed(r: dict, idx: int, total: int, took) -> discord.Embed:
         description="```\n" + "\n".join(lines) + "\n```",
         color=GOLD,
     )
+    embed.set_thumbnail(url=MAKK_LOGO)
     embed.set_footer(text=f"Resultat {idx}/{total}  |  {took_s}  |  {now}")
     return embed
 
@@ -592,11 +594,36 @@ def _get_nums(r: dict) -> set[str]:
 def _get_emails(r: dict) -> set[str]:
     return {r["email"].lower()} if r.get("email") else set()
 
+def _normalize_adresse(r: dict) -> str | None:
+    """Retourne une clé normalisée adresse+CP+ville, ou None si manquant."""
+    adr  = (r.get("adresse") or "").strip().lower()
+    cp   = (r.get("code_postal") or "").strip()
+    ville = (r.get("ville") or "").strip().lower()
+    if adr and (cp or ville):
+        return f"{adr}|{cp}|{ville}"
+    return None
+
 def _shares_contact(c: dict, f: dict) -> bool:
+    """
+    Un candidat est considéré membre de la famille si :
+      - même email  OU  même numéro de téléphone
+      - OU : même adresse (rue+CP/ville) ET même nom de famille
+    Si même adresse mais noms différents => pas famille (coloc, etc.)
+    """
+    # Email commun
     if _get_emails(c) & _get_emails(f):
         return True
+    # Numéro commun
     if _get_nums(c) & _get_nums(f):
         return True
+    # Même adresse + même nom de famille
+    adr_c = _normalize_adresse(c)
+    adr_f = _normalize_adresse(f)
+    if adr_c and adr_f and adr_c == adr_f:
+        nom_c = (c.get("nom_famille") or "").strip().lower()
+        nom_f = (f.get("nom_famille") or "").strip().lower()
+        if nom_c and nom_f and nom_c == nom_f:
+            return True
     return False
 
 def _detect_genre(candidate: dict) -> str:
@@ -853,7 +880,7 @@ class ResultView(discord.ui.View):
         self.page += 1; self._sync_buttons()
         await interaction.response.edit_message(embed=build_page_embed(self.results, self.meta, self.page), view=self)
 
-    @discord.ui.button(label="Approfondir", style=discord.ButtonStyle.secondary, custom_id="rv_approf")
+    @discord.ui.button(label="Approfondir", emoji=discord.PartialEmoji.from_str(EMOJI_APPROFONDIR), style=discord.ButtonStyle.secondary, custom_id="rv_approf")
     async def approfondir(self, interaction: discord.Interaction, button: discord.ui.Button):
         fiche = self.results[self.page]
         if len(self.results) == 1:
@@ -1169,11 +1196,9 @@ class PanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    # Bouton "Recherche rapide" avec emoji serveur — style secondary (gris, discret)
-    # Discord n'a pas de bouton jaune natif ; tous les panels MAKK sont en secondary.
-    # L'emoji serveur est positionné via discord.PartialEmoji.from_str(LOOKUP_EMOJI).
     @discord.ui.button(
         label="Recherche rapide",
+        emoji=discord.PartialEmoji.from_str(EMOJI_LOOKUP),
         style=discord.ButtonStyle.secondary,
         custom_id="panel_quick",
     )
