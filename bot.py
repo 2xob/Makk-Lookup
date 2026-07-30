@@ -499,12 +499,12 @@ def build_panel_embed() -> discord.Embed:
     embed.add_field(
         name="Recherche AI",
         value=(
-            "Decris en langage naturel ce que tu cherches :\n"
+            "Decris à l'IA ce que tu cherches :\n"
             "• `John Doe ne le 2 mars 1990 a Paris`\n"
             "• `Trouve moi John Doe de Bagnolet c'est un 2009`\n"
-            "• `John Doe sa mere s'appelle Hafida`\n"
+            "• `Jean Dupont sa mere s'appelle Riziki`\n"
             "• `John Doe son frere Kevin`\n"
-            "Le bot parse ta phrase et trouve la personne automatiquement."
+            "Le bot va trouver la personne automatiquement."
         ),
         inline=False,
     )
@@ -530,8 +530,8 @@ def build_panel_embed() -> discord.Embed:
         name="Approfondir",
         value=(
             "Sur chaque resultat, le bouton Approfondir trouve la famille :\n"
-            "meme email ou meme numero de telephone.\n"
-            "Detection auto des roles : Pere, Mere, Grand frere, Petite soeur, etc."
+            "Makk Lookup trouvera automatiquement les parents et les membres de la famille.\n"
+            "Pere, Mere, Grand frere, Petite soeur, etc."
         ),
         inline=False,
     )
