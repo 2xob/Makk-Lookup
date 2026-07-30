@@ -49,6 +49,23 @@ EMOJI_TITLE       = "<:makklogo:1510050193540780073>"      # titre panel
 EMOJI_AI          = "<:makkai:1532362305558286406>"         # bouton Recherche AI
 EMOJI_AVANCEE     = "<:makkavancee:1510411093846266017>"   # bouton Recherche avancee
 EMOJI_MADE        = "<:makkstar:1510086545456103516>"       # made by footer
+EMOJI_STATUS      = "<:makkstatus:1510050621435150489>"    # status panel
+EMOJI_EXPORT      = "<:makkexport:1510086841645400176>"    # bouton exporter txt
+
+ASCII_MAKK = (
+    "███╗   ███╗ █████╗ ██╗  ██╗██╗  ██╗\n"
+    "████╗ ████║██╔══██╗██║ ██╔╝██║ ██╔╝\n"
+    "██╔████╔██║███████║█████╔╝ █████╔╝ \n"
+    "██║╚██╔╝██║██╔══██║██╔═██╗ ██╔═██╗ \n"
+    "██║ ╚═╝ ██║██║  ██║██║  ██╗██║  ██╗\n"
+    "╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝\n"
+    "██╗      ██████╗  ██████╗ ██╗  ██╗██╗   ██╗██████╗ \n"
+    "██║     ██╔═══██╗██╔═══██╗██║ ██╔╝██║   ██║██╔══██╗\n"
+    "██║     ██║   ██║██║   ██║█████╔╝ ██║   ██║██████╔╝\n"
+    "██║     ██║   ██║██║   ██║██╔═██╗ ██║   ██║██╔═══╝ \n"
+    "███████╗╚██████╔╝╚██████╔╝██║  ██╗╚██████╔╝██║     \n"
+    "╚══════╝ ╚═════╝  ╚═════╝ ╚═╝  ╚═╝ ╚═════╝ ╚═╝     "
+)
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -187,31 +204,31 @@ MOIS_FR = {
 
 def parse_natural_language(text: str) -> tuple[dict, str]:
     """
-    Parse une phrase en langage naturel.
-    Supporte :
+    Parse une phrase en langage naturel avec tolérance aux fautes et variantes.
+    Exemples supportés :
       - "John Doe ne le 2 mars 1990 a Paris"
       - "Trouve moi John Doe de Bagnolet c'est un 2009"
-      - "Trouve moi John Doe sa mere s'appelle Hafida"
-      - "Trouve moi John Doe son frere s'appelle Kevin"
+      - "Trouve moi Johna Doe sont c'est une 2000 elle est dans le 30"
+      - "John Doe sa mere s'appelle Hafida"
+      - "John Doe son frere Kevin"
       - "John Doe habitant Lyon email john@mail.fr"
     """
     payload: dict = {"flexible": True}
     labels: list[str] = []
     t = text.strip()
 
-    # ── Membres de la famille (mere, pere, frere, soeur) ─────────────────────
-    # On extrait le prenom du membre et on l'exclut pour ne pas le confondre
-    # avec le prenom de la cible principale.
+    # ── Membres de la famille ─────────────────────────────────────────────────
+    # "son/sont/sa" + role + prénom (avec tolérance faute "sont" -> "son")
     famille_prenoms_exclus: set[str] = set()
     famille_noms_exclus:    set[str] = set()
 
     famille_patterns = [
-        r"(?:sa|son)\s+(?:m[eè]re|maman)\s+(?:s'?appelle|est|se nomme|prenom(?:me)?e?)\s+([A-ZÀ-Ÿa-zà-ÿ\-]+)",
-        r"(?:sa|son)\s+(?:p[eè]re|papa)\s+(?:s'?appelle|est|se nomme|prenom(?:me)?e?)\s+([A-ZÀ-Ÿa-zà-ÿ\-]+)",
-        r"(?:sa|son)\s+(?:grande?\s+)?(?:fr[eè]re|soeur|s[oœ]ur)\s+(?:s'?appelle|est|se nomme|prenom(?:me)?e?)\s+([A-ZÀ-Ÿa-zà-ÿ\-]+)",
-        r"(?:sa|son)\s+(?:petit(?:e)?\s+)?(?:fr[eè]re|soeur|s[oœ]ur)\s+(?:s'?appelle|est|se nomme|prenom(?:me)?e?)\s+([A-ZÀ-Ÿa-zà-ÿ\-]+)",
-        # sans verbe : "sa mere Hafida", "son frere Kevin"
-        r"(?:sa|son)\s+(?:m[eè]re|maman|p[eè]re|papa|fr[eè]re|soeur|s[oœ]ur)\s+([A-ZÀ-Ÿa-zà-ÿ\-]{2,})",
+        r"(?:s[ao]n?t?)\s+(?:m[eè]re|maman)\s+(?:s'?appelle|est|se nomme|prenom(?:me)?e?)\s+([A-ZÀ-Ÿa-zà-ÿ\-]+)",
+        r"(?:s[ao]n?t?)\s+(?:p[eè]re|papa)\s+(?:s'?appelle|est|se nomme|prenom(?:me)?e?)\s+([A-ZÀ-Ÿa-zà-ÿ\-]+)",
+        r"(?:s[ao]n?t?)\s+(?:grande?\s+)?(?:fr[eè]re|soeur|s[oœ]ur)\s+(?:s'?appelle|est|se nomme|prenom(?:me)?e?)\s+([A-ZÀ-Ÿa-zà-ÿ\-]+)",
+        r"(?:s[ao]n?t?)\s+(?:petit(?:e)?\s+)?(?:fr[eè]re|soeur|s[oœ]ur)\s+(?:s'?appelle|est|se nomme|prenom(?:me)?e?)\s+([A-ZÀ-Ÿa-zà-ÿ\-]+)",
+        # sans verbe : "sa mere Hafida", "son frere Kevin", "sont mere Hafida"
+        r"(?:s[ao]n?t?)\s+(?:m[eè]re|maman|p[eè]re|papa|fr[eè]re|soeur|s[oœ]ur)\s+([A-ZÀ-Ÿa-zà-ÿ\-]{2,})",
     ]
     for pat in famille_patterns:
         fm = re.search(pat, t, re.IGNORECASE)
@@ -219,19 +236,52 @@ def parse_natural_language(text: str) -> tuple[dict, str]:
             famille_prenoms_exclus.add(fm.group(1).lower())
             t = t[:fm.start()] + " " + t[fm.end():]
 
-    # ── Annee seule : "c'est un 2009" / "en 2009" / "ne en 1990" ─────────────
+    # ── Genre explicite : "il est" / "elle est" / "c'est un" / "c'est une" ───
+    if re.search(r"\b(elle\s+est|c'?est\s+une|une\s+femme|genre\s*[:\-]?\s*f)\b", t, re.IGNORECASE):
+        payload["genre"] = "F"
+    elif re.search(r"\b(il\s+est|c'?est\s+un\b|un\s+homme|genre\s*[:\-]?\s*m)\b", t, re.IGNORECASE):
+        payload["genre"] = "M"
+
+    # ── Département : "dans le 30" / "dep 30" / "département 30" / "du 75" ──
+    if "departement" not in payload:
+        m = re.search(
+            r"(?:dans\s+le\s+|dep[.\s]*|d[ée]p(?:artement)?[.\s]*|du\s+)"
+            r"(\d{2,3})\b",
+            t, re.IGNORECASE
+        )
+        if m:
+            payload["departement"] = m.group(1)
+            labels.append(f"dep. {m.group(1)}")
+            t = t[:m.start()] + " " + t[m.end():]
+
+    # ── Code postal : "75001" / "13000" ──
+    if "code_postal" not in payload:
+        m = re.search(r"\b(\d{5})\b", t)
+        if m:
+            payload["code_postal"] = m.group(1)
+            labels.append(m.group(1))
+            t = t[:m.start()] + " " + t[m.end():]
+
+    # ── Annee : "c'est un 2009" / "c'est une 2000" / "née en 1990" / "en 2000"
     if "date_naissance" not in payload and "annee_naissance" not in payload:
         m = re.search(
             r"(?:c'?est\s+un[e]?\s+|il\s+est\s+de\s+|elle\s+est\s+de\s+|"
             r"n[ée]+e?\s+en\s+|de\s+(?:l'?ann[ée]e\s+)?|ann[ée]e\s+|"
             r"\ben\s+)"
-            r"((?:19|20)\d{2})",
+            r"((?:19|20)\d{2})\b",
             t, re.IGNORECASE
         )
         if m:
             payload["annee_naissance"] = m.group(1)
             labels.append(f"ne en {m.group(1)}")
             t = t[:m.start()] + " " + t[m.end():]
+        else:
+            # Année seule sans préfixe mais plausible (ex: "2000" isolé)
+            m = re.search(r"\b((?:19[4-9]\d|20[0-2]\d))\b", t)
+            if m:
+                payload["annee_naissance"] = m.group(1)
+                labels.append(f"ne en {m.group(1)}")
+                t = t[:m.start()] + " " + t[m.end():]
 
     # ── Date complete : "2 mars 1990" ──
     if "date_naissance" not in payload:
@@ -322,11 +372,11 @@ def parse_natural_language(text: str) -> tuple[dict, str]:
         t = t[:m.start()] + " " + t[m.end():]
 
     # ── Ville de residence ──
-    # "de Bagnolet", "habitant Lyon", "a Lyon", "vivant a X"
+    # "de Bagnolet", "habitant Lyon", "a Lyon", "dans Lyon", "vivant a X"
     if "ville" not in payload:
         m = re.search(
             r"(?:habitant\s+(?:[àa]\s+)?|vivant\s+[àa]\s+|domicili[ée]\s+[àa]\s+"
-            r"|r[ée]sidant\s+[àa]\s+|\bde\s+|\b[àa]\s+)"
+            r"|r[ée]sidant\s+[àa]\s+|\bde\s+|\b[àa]\s+|\bdans\s+)"
             r"([A-ZÀ-Ÿa-zà-ÿ][A-ZÀ-Ÿa-zà-ÿ\-]{2,}(?:\s+[A-ZÀ-Ÿa-zà-ÿ\-]{2,})?)",
             t, re.IGNORECASE
         )
@@ -345,11 +395,11 @@ def parse_natural_language(text: str) -> tuple[dict, str]:
     # ── Nettoyage mots parasites ──
     noise = (
         r"\b(trouve|trouver|cherche|chercher|recherche|rechercher|moi|svp|stp|"
-        r"info|infos|sur|pour|avec|qui|sa|son|leur|c'?est|il|elle|"
+        r"info|infos|sur|pour|avec|qui|s[ao]n?t?|sa|leur|c'?est|il|elle|"
         r"s'?appelle|sappelle|appelle|nomme|prenomme|"
         r"mere|maman|pere|papa|frere|soeur|"
         r"personne|individu|homme|femme|monsieur|madame|"
-        r"le|la|les|un|une|des|du|de|et|ou|au|aux|"
+        r"le|la|les|un|une|des|du|de|et|ou|au|aux|dans|"
         r"je|veux|veut|voudrais|besoin|savoir|connaitre)\b"
     )
     t = re.sub(noise, " ", t, flags=re.IGNORECASE)
@@ -360,7 +410,7 @@ def parse_natural_language(text: str) -> tuple[dict, str]:
     tokens = [
         tok for tok in re.split(r"[\s,;]+", t)
         if re.match(r"^[A-ZÀ-Ÿa-zà-ÿ\-]{2,}$", tok)
-        and tok.lower() not in {"le","la","les","de","du","des","et","ou","au","aux"}
+        and tok.lower() not in {"le","la","les","de","du","des","et","ou","au","aux","dans"}
         and tok.lower() not in famille_prenoms_exclus
         and tok.lower() not in famille_noms_exclus
     ]
@@ -423,8 +473,8 @@ def build_txt(label: str, results: list, meta: dict) -> str:
     total = meta.get("total", len(results))
     took  = meta.get("took_ms", "?")
     lines = [
-        "=" * 50,
-        "  MAKK LOOKUP  -  RAPPORT",
+        ASCII_MAKK,
+        "",
         "=" * 50,
         f"  Cible     : {label}",
         f"  Date      : {now}",
@@ -451,8 +501,8 @@ def build_approfondir_txt(membres: list) -> str:
     now   = datetime.now().strftime("%d/%m/%Y %H:%M")
     total = len(membres)
     lines = [
-        "=" * 50,
-        "  MAKK LOOKUP  -  FAMILLE",
+        ASCII_MAKK,
+        "",
         "=" * 50,
         f"  Membres  : {total}",
         f"  Date     : {now}",
@@ -464,7 +514,7 @@ def build_approfondir_txt(membres: list) -> str:
         prenom = r.get("prenom", "-")
         nom    = r.get("nom_famille", "-")
         role   = r.get("_role", "Famille")
-        lines.append(f"  {prenom} {nom}  [{role}]  ({i}/{total})")
+        lines.append(f"  {prenom} {nom}  [{role}]")
         for key, lbl in TXT_FIELDS:
             val = r.get(key)
             if val:
@@ -502,9 +552,9 @@ def build_panel_embed() -> discord.Embed:
             "Decris à l'IA ce que tu cherches :\n"
             "• `John Doe ne le 2 mars 1990 a Paris`\n"
             "• `Trouve moi John Doe de Bagnolet c'est un 2009`\n"
-            "• `Jean Dupont sa mere s'appelle Riziki`\n"
+            "• `John Doe sa mere s'appelle Riziki`\n"
             "• `John Doe son frere Kevin`\n"
-            "Le bot va trouver la personne automatiquement."
+            "Le bot parse ta phrase et trouve la personne automatiquement."
         ),
         inline=False,
     )
@@ -530,7 +580,7 @@ def build_panel_embed() -> discord.Embed:
         name="Approfondir",
         value=(
             "Sur chaque resultat, le bouton Approfondir trouve la famille :\n"
-            "Makk Lookup trouvera automatiquement les parents et les membres de la famille.\n"
+            "Makk Lookup trouve automatiquement les membres de la famille.\n"
             "Pere, Mere, Grand frere, Petite soeur, etc."
         ),
         inline=False,
@@ -538,6 +588,17 @@ def build_panel_embed() -> discord.Embed:
     embed.add_field(name="\u200b", value=f"-# 14 000 000 000 documents  |  {FOOTER_CREDIT}", inline=False)
     embed.add_field(name="\u200b", value=f"{EMOJI_MADE} made by 2xob x pakitorplt", inline=False)
     embed.set_image(url=BANNER)
+    return embed
+
+
+def build_status_embed(latency_ms: int) -> discord.Embed:
+    embed = discord.Embed(title="Makk Lookup", color=GOLD)
+    embed.add_field(
+        name=f"{EMOJI_STATUS} Status du Makk",
+        value=f"```\nBot      : En ligne\nLatence  : {latency_ms} ms\n```",
+        inline=False,
+    )
+    embed.set_thumbnail(url=MAKK_LOGO)
     return embed
 
 def build_fiche_embed(r: dict, idx: int, total: int, took) -> discord.Embed:
@@ -556,7 +617,7 @@ def build_fiche_embed(r: dict, idx: int, total: int, took) -> discord.Embed:
         color=GOLD,
     )
     embed.set_thumbnail(url=MAKK_LOGO)
-    embed.set_footer(text=f"Resultat {idx}/{total}  |  {took_s}  |  {now}")
+    embed.set_footer(text=f"{took_s}  |  {now}")
     return embed
 
 def build_page_embed(results: list, meta: dict, page: int) -> discord.Embed:
@@ -581,9 +642,12 @@ ROLE_ORDER = {
     "Petite soeur":           9,
     "Petit frere":            10,
     "Frere/Soeur cadet(te)": 11,
-    "Famille (F)":            12,
-    "Famille (M)":            13,
-    "Famille":                14,
+    "Fille":                  12,
+    "Fils":                   13,
+    "Enfant":                 14,
+    "Famille (F)":            15,
+    "Famille (M)":            16,
+    "Famille":                17,
 }
 
 def _extract_year(dob: str | None) -> int | None:
@@ -672,11 +736,21 @@ def _detect_role(candidate: dict, fiche: dict) -> str:
     genre  = _detect_genre(candidate)
 
     if year_c and year_f:
-        diff = year_f - year_c
-        if 18 <= diff <= 60 and 1940 <= year_c <= 1985:
+        diff = year_f - year_c  # positif = candidat plus vieux que la cible
+
+        # Parent : candidat 18-60 ans de plus, né entre 1930 et 1990
+        if 18 <= diff <= 60 and 1930 <= year_c <= 1990:
             if genre == "F":   return "Mere"
             elif genre == "M": return "Pere"
             else:              return "Parent"
+
+        # Enfant : candidat 18-50 ans de moins que la cible
+        if -50 <= diff <= -18 and year_c >= 1980:
+            if genre == "F":   return "Fille"
+            elif genre == "M": return "Fils"
+            else:              return "Enfant"
+
+        # Frere/soeur : meme generation (±17 ans)
         if abs(diff) <= 17:
             if diff > 2:
                 return "Grande soeur" if genre == "F" else ("Grand frere" if genre == "M" else "Frere/Soeur aine(e)")
@@ -750,7 +824,7 @@ def build_approfondir_embed(membres: list, page: int) -> discord.Embed:
         role     = r.get("_role", "Famille")
         lines    = build_fiche_lines(r)
         embed.add_field(
-            name=f"[{role}]  {prenom_f} {nom_f}  ({i}/{total})",
+            name=f"[{role}]  {prenom_f} {nom_f}",
             value="\n".join(lines) if lines else "-",
             inline=False,
         )
@@ -803,7 +877,7 @@ class FamilleView(discord.ui.View):
         self.page += 1; self._sync()
         await interaction.response.edit_message(embed=build_approfondir_embed(self.membres, self.page), view=self)
 
-    @discord.ui.button(label="Exporter .txt", style=discord.ButtonStyle.secondary, custom_id="fv_export")
+    @discord.ui.button(label="Exporter .txt", emoji=discord.PartialEmoji.from_str(EMOJI_EXPORT), style=discord.ButtonStyle.secondary, custom_id="fv_export")
     async def export(self, interaction: discord.Interaction, button: discord.ui.Button):
         txt      = build_approfondir_txt(self.membres)
         filename = f"makklookup_{re.sub(r'[^a-z0-9]', '_', self.label.lower())[:30]}_famille.txt"
@@ -894,7 +968,7 @@ class ResultView(discord.ui.View):
             view = FicheSelectView(self.results)
             await interaction.response.send_message(content="Quelle fiche voulez-vous approfondir ?", view=view, ephemeral=True)
 
-    @discord.ui.button(label="Exporter .txt", style=discord.ButtonStyle.secondary, custom_id="rv_export")
+    @discord.ui.button(label="Exporter .txt", emoji=discord.PartialEmoji.from_str(EMOJI_EXPORT), style=discord.ButtonStyle.secondary, custom_id="rv_export")
     async def export(self, interaction: discord.Interaction, button: discord.ui.Button):
         file = discord.File(fp=io.BytesIO(self.txt_content.encode("utf-8")), filename=self.filename)
         await interaction.response.send_message(file=file, ephemeral=True)
@@ -1232,6 +1306,19 @@ class PanelView(discord.ui.View):
         if is_blocked(interaction.user.id):
             await interaction.response.send_message(content="Acces refuse.", ephemeral=True); return
         await interaction.response.send_modal(AdvancedModal1())
+
+    @discord.ui.button(
+        label="Status",
+        emoji=discord.PartialEmoji.from_str(EMOJI_STATUS),
+        style=discord.ButtonStyle.secondary,
+        custom_id="panel_status",
+        row=1,
+    )
+    async def status(self, interaction: discord.Interaction, button: discord.ui.Button):
+        latency_ms = round(interaction.client.latency * 1000)
+        await interaction.response.send_message(
+            embed=build_status_embed(latency_ms), ephemeral=True
+        )
 
 # ─── Slash commands ───────────────────────────────────────────────────────────
 
