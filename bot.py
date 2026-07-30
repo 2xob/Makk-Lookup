@@ -504,13 +504,21 @@ FAM_PER_PAGE = 8
 
 # Ordre d'affichage des roles
 ROLE_ORDER = {
-    "Mere":          0,
-    "Pere":          1,
-    "Grande soeur":  2,
-    "Grand frere":   3,
-    "Petite soeur":  4,
-    "Petit frere":   5,
-    "Famille":       6,
+    "Mere":                   0,
+    "Pere":                   1,
+    "Parent":                 2,
+    "Grande soeur":           3,
+    "Grand frere":            4,
+    "Frere/Soeur aine(e)":   5,
+    "Soeur":                  6,
+    "Frere":                  7,
+    "Frere/Soeur":            8,
+    "Petite soeur":           9,
+    "Petit frere":            10,
+    "Frere/Soeur cadet(te)": 11,
+    "Famille (F)":            12,
+    "Famille (M)":            13,
+    "Famille":                14,
 }
 
 def _extract_year(dob: str | None) -> int | None:
@@ -533,36 +541,85 @@ def _shares_contact(c: dict, f: dict) -> bool:
         return True
     return False
 
+def _detect_genre(candidate: dict) -> str:
+    """
+    Retourne 'F', 'M' ou '' depuis les champs genre/civilite/prenom.
+    On evite les faux positifs en testant des valeurs exactes ou des sous-chaines claires.
+    """
+    raw = (candidate.get("genre") or candidate.get("civilite") or "").strip().lower()
+
+    # Valeurs explicitement feminines
+    if raw in ("f", "femme", "féminin", "feminin", "mme", "madame", "mme.", "w", "woman", "female"):
+        return "F"
+    # Valeurs explicitement masculines
+    if raw in ("m", "homme", "masculin", "mr", "mr.", "m.", "monsieur", "man", "male", "h"):
+        return "M"
+
+    # Parfois le champ contient un mot plus long : "Madame", "Monsieur", "Féminin", etc.
+    if any(x in raw for x in ("madame", "féminin", "feminin", "woman", "female")):
+        return "F"
+    if any(x in raw for x in ("monsieur", "masculin", "man", "male")):
+        return "M"
+
+    # Essai sur le prenom : liste de prenoms feminins courants (heuristique legere)
+    prenom = (candidate.get("prenom") or "").strip().lower()
+    prenoms_f = {
+        "marie","sophie","julie","camille","laura","sarah","emma","lea","alice","chloe",
+        "charlotte","amelie","lucie","claire","manon","pauline","elodie","inès","ines",
+        "marine","isabelle","nathalie","sandrine","valerie","stephanie","catherine",
+        "anne","helene","sylvie","monique","nicole","martine","brigitte","jacqueline",
+        "françoise","francoise","christiane","danielle","nadine","patricia","veronique",
+        "aurelie","anaïs","anais","justine","oceane","elise","mathilde","margot",
+        "noemie","jade","lola","eva","zoe","iris","luna","lou","lilou","eva",
+    }
+    prenoms_m = {
+        "jean","pierre","paul","nicolas","thomas","julien","alexandre","david","marc",
+        "philippe","patrick","christian","michel","alain","bruno","eric","frederic",
+        "olivier","stephane","laurent","vincent","sebastien","romain","maxime","kevin",
+        "quentin","florian","mathieu","antoine","clement","guillaume","arnaud","xavier",
+        "baptiste","francois","charles","henri","louis","lucien","gerard","claude",
+        "daniel","andre","rene","roger","gaston","leon","raymond","victor","yves",
+        "theo","hugo","lucas","enzo","noah","ethan","noel","edouard","gabriel",
+    }
+    if prenom in prenoms_f:
+        return "F"
+    if prenom in prenoms_m:
+        return "M"
+
+    return ""  # inconnu
+
+
 def _detect_role(candidate: dict, fiche: dict) -> str:
     year_c = _extract_year(candidate.get("date_naissance"))
     year_f = _extract_year(fiche.get("date_naissance"))
-    genre  = (candidate.get("genre") or candidate.get("civilite") or "").lower()
-    current_year = datetime.now().year
-
-    is_female = any(x in genre for x in ("f","mme","madame","femme","féminin","feminin"))
-    is_male   = any(x in genre for x in ("m","mr","monsieur","homme","masculin")) and not is_female
+    genre  = _detect_genre(candidate)  # 'F', 'M' ou ''
 
     if year_c and year_f:
         diff = year_f - year_c  # positif = candidat plus vieux que la cible
 
-        # Parent : 18 a 55 ans de plus que la cible, ne entre 1945 et 1985
-        if 18 <= diff <= 55 and 1945 <= year_c <= 1985:
-            if is_female:
+        # Parent : au moins 18 ans de plus que la cible, ne entre 1940 et 1985
+        if 18 <= diff <= 60 and 1940 <= year_c <= 1985:
+            if genre == "F":
                 return "Mere"
-            elif is_male:
+            elif genre == "M":
                 return "Pere"
             else:
-                return "Pere"  # defaut si genre inconnu
+                return "Parent"  # genre inconnu : on ne devine pas
 
-        # Frere/soeur : meme generation (±15 ans), mais PAS parent
-        if abs(diff) <= 15 and not (18 <= diff <= 55):
-            if diff > 2:   # candidat plus vieux de plus de 2 ans
-                return "Grande soeur" if is_female else "Grand frere"
-            elif diff < -2:  # candidat plus jeune de plus de 2 ans
-                return "Petite soeur" if is_female else "Petit frere"
-            else:  # meme age (±2 ans)
-                return "Grande soeur" if is_female else "Grand frere"
+        # Frere/soeur : meme generation (±17 ans)
+        if abs(diff) <= 17:
+            if diff > 2:    # candidat plus vieux de plus de 2 ans
+                return "Grande soeur" if genre == "F" else ("Grand frere" if genre == "M" else "Frere/Soeur aine(e)")
+            elif diff < -2: # candidat plus jeune de plus de 2 ans
+                return "Petite soeur" if genre == "F" else ("Petit frere" if genre == "M" else "Frere/Soeur cadet(te)")
+            else:           # meme age (±2 ans)
+                return "Soeur" if genre == "F" else ("Frere" if genre == "M" else "Frere/Soeur")
 
+    # Pas de dates : on met juste le genre si connu
+    if genre == "F":
+        return "Famille (F)"
+    if genre == "M":
+        return "Famille (M)"
     return "Famille"
 
 # ─── Collecte famille ─────────────────────────────────────────────────────────
@@ -1147,21 +1204,6 @@ async def lookup_cmd(interaction: discord.Interaction, query: str):
     else:
         label = q; slug = re.sub(r"[^a-z0-9]", "_", q.lower())[:40]
         await do_lookup(interaction, payload, label, slug)
-
-@bot.tree.command(name="ai", description="Recherche en langage naturel")
-@app_commands.describe(query="Ex: John Doe ne le 2 mars 1990 a Paris")
-async def ai_cmd(interaction: discord.Interaction, query: str):
-    if is_blocked(interaction.user.id):
-        await interaction.response.send_message(content="Acces refuse.", ephemeral=True); return
-    await interaction.response.defer(ephemeral=True, thinking=True)
-    payload, label = parse_natural_language(query.strip())
-    if not {k for k in payload if k != "flexible"}:
-        await interaction.followup.send(content="Aucune info exploitable. Essaie : `John Doe ne le 2 mars 1990 a Paris`", ephemeral=True); return
-    prenom_v = payload.get("prenom",""); nom_v = payload.get("nom_famille","")
-    if is_hidden(prenom_v, nom_v):
-        await interaction.followup.send(content=build_no_result_text(label), ephemeral=True); return
-    slug = re.sub(r"[^a-z0-9]", "_", label.lower())[:40]
-    await do_lookup_then_famille(interaction, payload, label, slug)
 
 @bot.tree.command(name="hide", description="[ADMIN] Cache une personne + associes")
 @app_commands.describe(prenom="Prenom", nom="Nom")
