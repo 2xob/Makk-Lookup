@@ -17,7 +17,7 @@ logger = logging.getLogger("bot")
 
 DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 BRIX_API_KEY  = os.environ["BRIX_API_KEY"]
-BRIX_API_URL  = os.getenv("BRIX_API_URL", "https://brixhub.to/api/v1")
+BRIX_API_URL  = os.getenv("BRIX_API_URL", "https://api.brixhub.to/api/v1")
 
 ADMIN_IDS = {
     int(os.getenv("ADMIN_ID_1", "000000000000000001")),
